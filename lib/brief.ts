@@ -106,7 +106,13 @@ export function scaleLine({ lengthMm, widthMm }: EarringSize): string {
   return `The earring is ${lengthMm} mm long and ${widthMm} mm wide: ${reach}, about ${fingers} finger${fingers === 1 ? "" : "s"} wide. Keep this exact size relative to the ear.`;
 }
 
-export const MAX_PIECES = 3;
+/** Pieces that can be combined in one shoot. Members get more; accounts arrive with M4/M5. */
+export const FREE_MAX_PIECES = 3;
+export const MEMBER_MAX_PIECES = 10;
+export type Plan = "free" | "member";
+export const maxPiecesFor = (plan: Plan) => (plan === "member" ? MEMBER_MAX_PIECES : FREE_MAX_PIECES);
+/** Hard ceiling the schema accepts; each route still checks the caller's plan with maxPiecesFor. */
+export const MAX_PIECES = MEMBER_MAX_PIECES;
 
 export const PieceSchema = z.object({
   type: JewelryTypeSchema,

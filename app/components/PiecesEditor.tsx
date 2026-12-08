@@ -1,6 +1,6 @@
 "use client";
 
-import { JEWELRY, MAX_PIECES, type JewelryType } from "@/lib/brief";
+import { JEWELRY, MEMBER_MAX_PIECES, maxPiecesFor, type JewelryType, type Plan } from "@/lib/brief";
 import { PhotoPicker } from "./PhotoPicker";
 
 export type PieceDraft = { id: number; type: JewelryType; photos: File[]; lengthMm: string; widthMm: string };
@@ -19,7 +19,16 @@ export function pieceReady(p: PieceDraft): boolean {
   return p.photos.length > 0 && (p.type !== "earring" || (Number(p.lengthMm) > 0 && Number(p.widthMm) > 0));
 }
 
-export function PiecesEditor({ pieces, onChange }: { pieces: PieceDraft[]; onChange: (p: PieceDraft[]) => void }) {
+export function PiecesEditor({
+  pieces,
+  onChange,
+  plan = "free",
+}: {
+  pieces: PieceDraft[];
+  onChange: (p: PieceDraft[]) => void;
+  plan?: Plan;
+}) {
+  const limit = maxPiecesFor(plan);
   const update = (id: number, patch: Partial<PieceDraft>) =>
     onChange(pieces.map((p) => (p.id === id ? { ...p, ...patch } : p)));
 
@@ -86,14 +95,22 @@ export function PiecesEditor({ pieces, onChange }: { pieces: PieceDraft[]; onCha
           )}
         </div>
       ))}
-      {pieces.length < MAX_PIECES && (
+      {pieces.length < limit && (
         <button
           type="button"
           onClick={() => onChange([...pieces, newPiece(pieces.some((p) => p.type === "necklace") ? "ring" : "necklace")])}
           className="rounded-lg border border-dashed border-stone-400 px-4 py-2 text-sm hover:border-stone-900"
         >
-          + Combine another piece ({pieces.length}/{MAX_PIECES})
+          + Combine another piece ({pieces.length}/{limit})
         </button>
+      )}
+      {limit < MEMBER_MAX_PIECES && (
+        <p className="text-xs text-stone-500">
+          Free plan: up to {limit} pieces. Membership combines up to {MEMBER_MAX_PIECES} pieces in one shoot.
+        </p>
+      )}
+      {pieces.length > 3 && (
+        <p className="text-xs text-stone-500">With many pieces, 1–2 clear photos each works best (up to 12 photos in total).</p>
       )}
     </div>
   );

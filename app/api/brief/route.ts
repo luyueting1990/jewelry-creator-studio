@@ -1,4 +1,4 @@
-import { BriefSchema, JEWELRY, PiecesSchema, bodiesFor, listPieces, piecesScale, type Brief, type Piece } from "@/lib/brief";
+import { BriefSchema, JEWELRY, PiecesSchema, maxPiecesFor, bodiesFor, listPieces, piecesScale, type Brief, type Piece } from "@/lib/brief";
 import { fileToPart, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
 
 export const maxDuration = 60;
@@ -39,7 +39,12 @@ export async function POST(request: Request) {
   try {
     pieces = PiecesSchema.parse(JSON.parse(String(form.get("pieces") ?? "[]")));
   } catch {
-    return Response.json({ error: "Add 1 to 3 pieces." }, { status: 400 });
+    return Response.json({ error: "Add at least one piece." }, { status: 400 });
+  }
+  // Until accounts exist (M4), everyone is on the free plan.
+  const limit = maxPiecesFor("free");
+  if (pieces.length > limit) {
+    return Response.json({ error: `Your plan combines up to ${limit} pieces. Members can combine up to 10.` }, { status: 403 });
   }
   if (pieces.some((p) => p.type === "earring" && !(p.lengthMm && p.widthMm))) {
     return Response.json({ error: "Enter each earring's length and width in mm." }, { status: 400 });

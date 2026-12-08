@@ -6,7 +6,7 @@ export default function Home() {
       <p className="text-xs font-medium uppercase tracking-[0.2em] text-rose-600">Jewelry Creator Studio</p>
       <h1 className="mt-2 text-4xl font-bold tracking-tight">A photo shoot for your jewelry, true to the real piece.</h1>
       <p className="mt-3 text-stone-600">
-        Add earrings, rings, bracelets or necklaces (up to 3 pieces styled together), your own photos or an AI model, and a
+        Add earrings, rings, bracelets or necklaces (combine up to 3 pieces, or 10 with membership), your own photos or an AI model, and a
         post, video or storyline whose style you love. You get four on-brand shots that keep every real piece exactly as it is.
       </p>
       <div className="mt-10">

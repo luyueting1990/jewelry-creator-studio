@@ -1,4 +1,4 @@
-import { BriefSchema, JEWELRY, JewelryTypeSchema, MAX_PIECES, listPieces } from "@/lib/brief";
+import { BriefSchema, JEWELRY, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor } from "@/lib/brief";
 import { fileToPart, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
 import { z } from "zod";
 
@@ -6,7 +6,7 @@ export const maxDuration = 120;
 
 const SHOT_COUNT = 4;
 const MAX_PHOTOS_PER_PIECE = 4;
-const MAX_PRODUCT_PHOTOS = 8; // keeps the image request small enough to stay accurate
+const MAX_PRODUCT_PHOTOS = 12; // keeps the image request small enough to stay accurate
 
 const COMBO_VARIATIONS = [
   "wider framing that shows every piece and part of the outfit.",
@@ -26,7 +26,12 @@ export async function POST(request: Request) {
     .max(MAX_PIECES)
     .safeParse(JSON.parse(String(form.get("types") ?? "[]")));
   if (!types.success) {
-    return Response.json({ error: "Add 1 to 3 pieces." }, { status: 400 });
+    return Response.json({ error: "Add at least one piece." }, { status: 400 });
+  }
+  // Until accounts exist (M4), everyone is on the free plan.
+  const limit = maxPiecesFor("free");
+  if (types.data.length > limit) {
+    return Response.json({ error: `Your plan combines up to ${limit} pieces. Members can combine up to 10.` }, { status: 403 });
   }
   const pieces = types.data.map((type, i) => ({ type, photos: files(form, `product${i}`) }));
   const modelPhotos = files(form, "model");

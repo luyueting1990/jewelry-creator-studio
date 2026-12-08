@@ -45,6 +45,9 @@ export async function POST(request: Request) {
   const scale = String(form.get("scale") ?? "");
   const modelDescription = String(form.get("modelDescription") ?? "").trim().slice(0, 500);
   const noModel = form.get("noModel") === "1";
+  const onlyRaw = form.get("only");
+  const only = onlyRaw === null ? null : Number(onlyRaw);
+  const revision = String(form.get("revision") ?? "").trim().slice(0, 300);
   const scene = noModel ? String(form.get("sceneDescription") ?? "").trim().slice(0, 500) : "";
 
   if (pieces.some((p) => p.photos.length < 1 || p.photos.length > MAX_PHOTOS_PER_PIECE)) {
@@ -59,13 +62,17 @@ export async function POST(request: Request) {
   if (!noModel && modelPhotos.length === 0 && !modelDescription) {
     return Response.json({ error: "Add model photos or describe the model you want." }, { status: 400 });
   }
+  if (only !== null && !(Number.isInteger(only) && only >= 0 && only < SHOT_COUNT)) {
+    return Response.json({ error: "Unknown shot." }, { status: 400 });
+  }
   if (!brief.success) {
     return Response.json({ error: "Create the shot brief first." }, { status: 400 });
   }
 
   if (!hasGeminiKey()) {
     // Demo mode: return placeholders so the whole flow can be tried without an API key.
-    const shots = Array.from({ length: SHOT_COUNT }, (_, i) => ({ id: `demo-${i}`, url: null, demo: true }));
+    const slots = only === null ? [...Array(SHOT_COUNT).keys()] : [only];
+    const shots = slots.map((i) => ({ id: `demo-${i}-${Date.now()}`, slot: i, url: null, demo: true }));
     return Response.json({ shots, demo: true });
   }
 
@@ -100,14 +107,23 @@ No text, logos or watermarks.`;
       : COMBO_VARIATIONS;
   const variations = ["as described.", ...extra].map((v, i) => `Variation ${i + 1}: ${v}`);
 
+  const slots = only === null ? [...Array(SHOT_COUNT).keys()] : [only];
+  const change = revision ? `\nRevision requested by the user, apply it while keeping everything else: ${revision}` : "";
   const results = await Promise.allSettled(
-    variations.slice(0, SHOT_COUNT).map((v) => generateImage([{ text: `${prompt}\n${v}` }, ...referenceParts])),
+    slots.map((i) => generateImage([{ text: `${prompt}\n${variations[i]}${change}` }, ...referenceParts])),
   );
 
-  const shots = results.map((r, i) =>
+  const stamp = Date.now();
+  const shots = results.map((r, k) =>
     r.status === "fulfilled"
-      ? { id: `shot-${i}`, url: r.value, demo: false }
-      : { id: `shot-${i}`, url: null, demo: false, error: r.reason instanceof Error ? r.reason.message : "Failed" },
+      ? { id: `shot-${slots[k]}-${stamp}`, slot: slots[k], url: r.value, demo: false }
+      : {
+          id: `shot-${slots[k]}-${stamp}`,
+          slot: slots[k],
+          url: null,
+          demo: false,
+          error: r.reason instanceof Error ? r.reason.message : "Failed",
+        },
   );
 
   if (shots.every((s) => !s.url)) {

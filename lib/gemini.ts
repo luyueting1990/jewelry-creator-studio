@@ -54,6 +54,13 @@ export async function generateImage(parts: Part[]): Promise<string> {
   return `data:${img.mimeType};base64,${img.data}`;
 }
 
+/** Converts a data URL (for example a generated shot) into an inline part. */
+export function dataUrlToPart(url: string): Part {
+  const m = /^data:([^;]+);base64,(.+)$/.exec(url);
+  if (!m) throw new Error("Expected a base64 data URL");
+  return { inline_data: { mime_type: m[1], data: m[2] } };
+}
+
 /** Converts an uploaded File into an inline part Gemini can read. */
 export async function fileToPart(file: File): Promise<Part> {
   const data = Buffer.from(await file.arrayBuffer()).toString("base64");

@@ -1,0 +1,142 @@
+"use client";
+
+import { useState } from "react";
+import type { ScaleResult } from "@/lib/scale-check";
+
+export type Shot = { id: string; slot: number; url: string | null; demo: boolean; error?: string };
+export type Check = ScaleResult | { skipped: string };
+
+/** Regenerations included per shot on Basic; plans raise it once accounts exist (M5). */
+export const INCLUDED_REGENERATIONS = 3;
+
+type Props = {
+  n: number;
+  versions: Shot[];
+  checks: Record<string, Check | undefined>;
+  busy: boolean;
+  disabled: boolean;
+  onRegenerate: (revision: string) => void;
+  onIdeas: (shot: Shot) => Promise<string[]>;
+};
+
+export function ShotCard({ n, versions, checks, busy, disabled, onRegenerate, onIdeas }: Props) {
+  const [view, setView] = useState(versions.length - 1);
+  const [seen, setSeen] = useState(versions.length);
+  const [ideas, setIdeas] = useState<string[] | null>(null);
+  const [loadingIdeas, setLoadingIdeas] = useState(false);
+  const [revision, setRevision] = useState("");
+
+  // Jump to the newest version when one arrives.
+  if (versions.length !== seen) {
+    setSeen(versions.length);
+    setView(versions.length - 1);
+    setIdeas(null);
+    setRevision("");
+  }
+
+  const shot = versions[Math.min(view, versions.length - 1)];
+  const check = checks[shot.id];
+  const used = versions.length - 1;
+  const left = INCLUDED_REGENERATIONS - used;
+
+  async function loadIdeas() {
+    setLoadingIdeas(true);
+    try {
+      setIdeas(await onIdeas(shot));
+    } finally {
+      setLoadingIdeas(false);
+    }
+  }
+
+  return (
+    <figure className="overflow-hidden rounded-2xl border border-black/10 bg-white">
+      <div className="relative">
+        {shot.url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={shot.url} alt={`Shot ${n}, version ${view + 1}`} className="aspect-[4/5] w-full object-cover" />
+        ) : (
+          <div className="flex aspect-[4/5] items-center justify-center bg-gradient-to-br from-nwb-pink/40 to-nwb-lilac/40 p-6 text-center text-sm text-stone-600">
+            {shot.demo ? `Shot ${n}, version ${view + 1}, appears here once the Gemini API key is added.` : `Shot ${n} failed: ${shot.error}`}
+          </div>
+        )}
+        {busy && (
+          <div className="absolute inset-0 flex items-center justify-center bg-white/70 text-sm font-medium">Reshooting…</div>
+        )}
+        {check && "flagged" in check && (
+          <span
+            className={`absolute left-3 top-3 rounded-full px-3 py-1 text-xs font-medium ${
+              check.flagged ? "bg-nwb-orange text-white" : "bg-nwb-mint"
+            }`}
+            title={`Earring-to-ear ratio: expected ${check.expected}, measured ${check.measured}`}
+          >
+            {check.flagged ? `Size ${check.errorPct}% off` : `Size OK (${check.errorPct}% off)`}
+          </span>
+        )}
+      </div>
+
+      <figcaption className="space-y-3 px-4 py-3 text-sm">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            Shot {n}
+            {versions.length > 1 && (
+              <span className="flex items-center gap-1 text-stone-500">
+                <button type="button" onClick={() => setView(Math.max(0, view - 1))} disabled={view === 0} className="px-1 disabled:opacity-30" aria-label="Previous version">
+                  ‹
+                </button>
+                v{view + 1}/{versions.length}
+                <button type="button" onClick={() => setView(Math.min(versions.length - 1, view + 1))} disabled={view === versions.length - 1} className="px-1 disabled:opacity-30" aria-label="Next version">
+                  ›
+                </button>
+              </span>
+            )}
+          </span>
+          {shot.url && (
+            <a href={shot.url} download={`jewelry-creator-studio-shot-${n}-v${view + 1}.png`} className="underline">
+              Download
+            </a>
+          )}
+        </div>
+
+        {ideas ? (
+          <div className="flex flex-wrap gap-2">
+            {ideas.map((idea) => (
+              <button
+                key={idea}
+                type="button"
+                onClick={() => setRevision(idea)}
+                className={`rounded-full border px-3 py-1 text-xs ${revision === idea ? "border-black bg-nwb-lilac" : "border-stone-300 hover:border-stone-500"}`}
+              >
+                {idea}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <button type="button" onClick={loadIdeas} disabled={loadingIdeas || disabled} className="text-xs underline disabled:opacity-40">
+            {loadingIdeas ? "Thinking of ideas…" : "Get revision ideas"}
+          </button>
+        )}
+
+        <div className="flex gap-2">
+          <input
+            value={revision}
+            onChange={(e) => setRevision(e.target.value)}
+            maxLength={300}
+            placeholder="What should change? (optional)"
+            className="min-w-0 flex-1 rounded-lg border border-stone-300 px-3 py-1.5 text-xs outline-none focus:border-black"
+          />
+          <button
+            type="button"
+            onClick={() => onRegenerate(revision)}
+            disabled={disabled || busy || left <= 0}
+            className="rounded-full bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+          >
+            Regenerate
+          </button>
+        </div>
+        <p className="text-xs text-stone-500">
+          {left > 0 ? `${left} of ${INCLUDED_REGENERATIONS} regenerations left for this shot.` : "No regenerations left on Basic. Plans add more."}
+        </p>
+      </figcaption>
+    </figure>
+  );
+}

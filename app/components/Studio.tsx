@@ -3,9 +3,9 @@
 import { useState } from "react";
 import type { Brief } from "@/lib/brief";
 import { PhotoPicker } from "./PhotoPicker";
+import { ShotCard, type Check, type Shot } from "./ShotCard";
 import { PiecesEditor, newPiece, pieceReady, type PieceDraft } from "./PiecesEditor";
 
-type Shot = { id: string; url: string | null; demo: boolean; error?: string };
 
 const SECTION_DOTS = ["bg-nwb-pink", "bg-nwb-sky text-white", "bg-nwb-lilac", "bg-nwb-orange text-white", "bg-nwb-mint"];
 
@@ -41,7 +41,9 @@ export function Studio() {
 
   const [brief, setBrief] = useState<Brief | null>(null);
   const [scale, setScale] = useState("");
-  const [shots, setShots] = useState<Shot[]>([]);
+  const [shots, setShots] = useState<Shot[][]>([]); // one list of versions per shot
+  const [checks, setChecks] = useState<Record<string, Check | undefined>>({});
+  const [reshooting, setReshooting] = useState<number | null>(null);
   const [demo, setDemo] = useState(false);
   const [busy, setBusy] = useState<"brief" | "shots" | null>(null);
   const [error, setError] = useState("");
@@ -85,10 +87,7 @@ export function Studio() {
     }
   }
 
-  async function generate() {
-    if (!brief) return;
-    setBusy("shots");
-    setError("");
+  function shotForm(): FormData {
     const form = new FormData();
     pieces.forEach((p, i) => p.photos.forEach((f) => form.append(`product${i}`, f)));
     form.set("types", JSON.stringify(pieces.map((p) => p.type)));
@@ -100,17 +99,79 @@ export function Studio() {
     }
     form.set("brief", JSON.stringify(brief));
     form.set("scale", scale);
+    return form;
+  }
+
+  async function postShots(form: FormData): Promise<Shot[]> {
+    const res = await fetch("/api/generate", { method: "POST", body: form });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error);
+    setDemo(json.demo);
+    return json.shots;
+  }
+
+  /** Measures earring shots against the real size (single-earring shoots with a model only). */
+  async function runScaleCheck(list: Shot[]) {
+    const earrings = pieces.filter((p) => p.type === "earring");
+    if (modelMode === "none" || earrings.length !== 1) return;
+    const lengthMm = Number(earrings[0].lengthMm);
+    await Promise.all(
+      list
+        .filter((s) => s.url)
+        .map(async (s) => {
+          const res = await fetch("/api/check", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ image: s.url, lengthMm }),
+          });
+          const result = (await res.json()) as Check;
+          setChecks((c) => ({ ...c, [s.id]: result }));
+        }),
+    );
+  }
+
+  async function generate() {
+    if (!brief) return;
+    setBusy("shots");
+    setError("");
     try {
-      const res = await fetch("/api/generate", { method: "POST", body: form });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error);
-      setShots(json.shots);
-      setDemo(json.demo);
+      const list = await postShots(shotForm());
+      setShots(list.map((s) => [s]));
+      setChecks({});
+      void runScaleCheck(list);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
       setBusy(null);
     }
+  }
+
+  async function regenerate(slot: number, revision: string) {
+    setReshooting(slot);
+    setError("");
+    try {
+      const form = shotForm();
+      form.set("only", String(slot));
+      if (revision.trim()) form.set("revision", revision.trim());
+      const [shot] = await postShots(form);
+      setShots((all) => all.map((versions, i) => (i === slot ? [...versions, shot] : versions)));
+      void runScaleCheck([shot]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setReshooting(null);
+    }
+  }
+
+  async function ideasFor(shot: Shot): Promise<string[]> {
+    const res = await fetch("/api/revise", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image: shot.url, brief }),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error);
+    return json.ideas;
   }
 
   return (
@@ -337,26 +398,18 @@ export function Studio() {
       {shots.length > 0 && (
         <section>
           <h2 className="text-lg font-semibold">Shots</h2>
-          <div className="mt-4 grid grid-cols-2 gap-4">
-            {shots.map((s, i) => (
-              <figure key={s.id} className="overflow-hidden rounded-2xl border border-stone-200 bg-white">
-                {s.url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={s.url} alt={`Shot ${i + 1}`} className="aspect-[4/5] w-full object-cover" />
-                ) : (
-                  <div className="flex aspect-[4/5] items-center justify-center bg-gradient-to-br from-stone-100 to-stone-200 p-6 text-center text-sm text-stone-500">
-                    {s.demo ? `Shot ${i + 1} appears here once the Gemini API key is added.` : `Shot ${i + 1} failed: ${s.error}`}
-                  </div>
-                )}
-                {s.url && (
-                  <figcaption className="flex justify-between px-4 py-3 text-sm">
-                    <span>Shot {i + 1}</span>
-                    <a href={s.url} download={`jewelry-creator-studio-shot-${i + 1}.png`} className="underline">
-                      Download
-                    </a>
-                  </figcaption>
-                )}
-              </figure>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            {shots.map((versions, i) => (
+              <ShotCard
+                key={versions[0].id}
+                n={i + 1}
+                versions={versions}
+                checks={checks}
+                busy={reshooting === i}
+                disabled={busy !== null || reshooting !== null}
+                onRegenerate={(revision) => regenerate(i, revision)}
+                onIdeas={ideasFor}
+              />
             ))}
           </div>
         </section>

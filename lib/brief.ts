@@ -11,6 +11,13 @@ export const BriefSchema = z.object({
   camera: z
     .string()
     .describe("Camera movement and pacing, only when the reference is a video; otherwise 'static'"),
+  music: z
+    .object({
+      style: z.string().describe("Genre and feel, e.g. dreamy synth-pop"),
+      bpm: z.number().int().min(50).max(200),
+      search: z.array(z.string()).min(1).max(3).describe("Search phrases for royalty-free music libraries"),
+    })
+    .optional(),
 });
 
 export type Brief = z.infer<typeof BriefSchema>;

@@ -13,6 +13,7 @@ const DEMO_BRIEF: Brief = {
   palette: ["cream", "terracotta", "gold"],
   mood: "quiet, editorial, warm",
   camera: "static",
+  music: { style: "warm lo-fi with soft keys", bpm: 88, search: ["lofi chill piano", "warm lofi beat", "soft jazzy lofi"] },
 };
 
 function demoBrief(pieces: Piece[], noModel: boolean): Brief {
@@ -39,7 +40,7 @@ const instructions = (pieces: Piece[], noModel: boolean) => `You are an art dire
     ? `${listPieces(pieces)} with no person in the shot (still life, flat lay or display); use the pose key for how the pieces are arranged`
     : `a model wearing ${listPieces(pieces)}${pieces.length > 1 ? " together as one styled look" : ""}`
 }.
-Return JSON with exactly these keys: lighting, framing, pose, background, palette (array of 2-6 plain color names), mood (2-5 words), camera.
+Return JSON with exactly these keys: lighting, framing, pose, background, palette (array of 2-6 plain color names), mood (2-5 words), camera, music.\nmusic is an object for the 5-second video soundtrack that fits the mood: style (genre and feel), bpm (integer), search (2-3 short search phrases for royalty-free music libraries).
 If the reference is a video, set camera to its camera movement and pacing (for example "slow push-in, 2 cuts in 5 seconds"); otherwise set camera to "static".
 ${noModel ? "Always frame the shot so every piece is clearly visible." : `Always frame the shot so the ${bodiesFor(pieces)} and every piece are clearly visible.`}`;
 

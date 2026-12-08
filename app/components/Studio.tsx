@@ -29,6 +29,9 @@ export function Studio() {
   const [refFiles, setRefFiles] = useState<File[]>([]);
   const [refLink, setRefLink] = useState("");
   const [storyline, setStoryline] = useState("");
+  const [musicMode, setMusicMode] = useState<"recommend" | "upload" | "none">("recommend");
+  const [musicFiles, setMusicFiles] = useState<File[]>([]);
+  const [musicRights, setMusicRights] = useState(false);
 
   const [brief, setBrief] = useState<Brief | null>(null);
   const [scale, setScale] = useState("");
@@ -41,7 +44,8 @@ export function Studio() {
     pieces.every(pieceReady) &&
     (modelMode === "none" ||
       (modelMode === "photos" ? model.length > 0 && consent : modelDescription.trim().length > 10)) &&
-    (refFiles.length > 0 || refLink.trim() || storyline.trim().length > 10);
+    (refFiles.length > 0 || refLink.trim() || storyline.trim().length > 10) &&
+    (musicMode !== "upload" || (musicFiles.length > 0 && musicRights));
 
   async function createBrief() {
     setBusy("brief");
@@ -203,6 +207,53 @@ export function Studio() {
         </label>
       </Section>
 
+      <Section n={4} title="Music (for the video)">
+        <div className="inline-flex rounded-full border border-stone-300 p-1 text-sm" role="tablist">
+          {(
+            [
+              ["recommend", "Recommend for me"],
+              ["upload", "Upload my own"],
+              ["none", "No music"],
+            ] as const
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              role="tab"
+              aria-selected={musicMode === mode}
+              onClick={() => setMusicMode(mode)}
+              className={`rounded-full px-4 py-1.5 transition ${musicMode === mode ? "bg-stone-900 text-white" : "text-stone-600"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {musicMode === "recommend" && (
+          <p className="text-sm text-stone-600">The shot brief suggests a style, tempo and search phrases that match the mood.</p>
+        )}
+        {musicMode === "upload" && (
+          <>
+            <PhotoPicker
+              label="Audio file"
+              hint="MP3, WAV or M4A. The first 5 seconds are used, or the part you pick when the video is made."
+              max={1}
+              accept="audio/*"
+              files={musicFiles}
+              onChange={setMusicFiles}
+            />
+            <label className="flex items-start gap-3 text-sm">
+              <input type="checkbox" checked={musicRights} onChange={(e) => setMusicRights(e.target.checked)} className="mt-1" />
+              <span>I own this track or have the rights to use it.</span>
+            </label>
+          </>
+        )}
+        {musicMode === "none" && (
+          <p className="text-sm text-stone-600">
+            Export without music, for example to add a trending sound inside Instagram.
+          </p>
+        )}
+      </Section>
+
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
@@ -212,7 +263,7 @@ export function Studio() {
         >
           {busy === "brief" ? "Reading the reference…" : brief ? "Redo the brief" : "Create shot brief"}
         </button>
-        {!inputsReady && <span className="text-xs text-stone-500">Fill in all three sections to continue.</span>}
+        {!inputsReady && <span className="text-xs text-stone-500">Fill in the sections above to continue.</span>}
       </div>
 
       {error && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
@@ -234,6 +285,33 @@ export function Studio() {
               <dt className="text-xs uppercase tracking-wide text-stone-500">palette</dt>
               <dd>{brief.palette.join(", ")}</dd>
             </div>
+            {musicMode === "recommend" && brief.music && (
+              <div className="sm:col-span-2">
+                <dt className="text-xs uppercase tracking-wide text-stone-500">music</dt>
+                <dd>
+                  {brief.music.style}, {brief.music.bpm} BPM. Try:{" "}
+                  {brief.music.search.map((q, i) => (
+                    <span key={q}>
+                      {i > 0 && ", "}
+                      <a
+                        href={`https://pixabay.com/music/search/${encodeURIComponent(q)}/`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline"
+                      >
+                        {q}
+                      </a>
+                    </span>
+                  ))}
+                </dd>
+              </div>
+            )}
+            {musicMode === "upload" && musicFiles[0] && (
+              <div className="sm:col-span-2">
+                <dt className="text-xs uppercase tracking-wide text-stone-500">music</dt>
+                <dd>{musicFiles[0].name}</dd>
+              </div>
+            )}
             <div className="sm:col-span-2">
               <dt className="text-xs uppercase tracking-wide text-stone-500">scale</dt>
               <dd>{scale}</dd>

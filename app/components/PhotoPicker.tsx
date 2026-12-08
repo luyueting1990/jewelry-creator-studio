@@ -36,7 +36,13 @@ export function PhotoPicker({ label, hint, max, accept = "image/*", files, onCha
       <div className="mt-3 grid grid-cols-4 gap-2">
         {urls.map((u, i) => (
           <div key={u} className="group relative aspect-square overflow-hidden rounded-lg border border-stone-200 bg-stone-100">
-            {files[i]?.type.startsWith("video") ? (
+            {files[i]?.type.startsWith("audio") ? (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-2 text-center text-xs">
+                <span className="text-2xl">♪</span>
+                <span className="line-clamp-2 break-all">{files[i].name}</span>
+                <audio src={u} controls className="w-full" />
+              </div>
+            ) : files[i]?.type.startsWith("video") ? (
               <video src={u} className="h-full w-full object-cover" muted />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element

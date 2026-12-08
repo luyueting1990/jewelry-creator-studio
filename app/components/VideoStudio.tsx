@@ -97,7 +97,7 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Pr
   return (
     <section className="rounded-2xl border border-black/10 bg-white p-6">
       <h2 className="flex items-center gap-3 font-display text-2xl font-bold">
-        <span className="flex h-9 w-9 items-center justify-center rounded-full border border-black font-sans text-sm font-semibold">▶</span>
+        <span className="flex h-9 w-9 items-center justify-center rounded-full border-[2.5px] border-black font-sans text-sm font-black">▶</span>
         Video from shot {shot.n}
       </h2>
       <p className="mt-2 text-sm text-stone-600">5 seconds, MP4, 30 fps. Versions preview here; export the one you like in 2K or 4K.</p>

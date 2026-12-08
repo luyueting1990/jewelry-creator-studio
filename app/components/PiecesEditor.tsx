@@ -59,7 +59,7 @@ function ProductLink({ onLoaded }: { onLoaded: (patch: Partial<PieceDraft>) => v
       setMessage(
         `Got ${photos.length} photo${photos.length === 1 ? "" : "s"}${json.title ? ` from “${json.title}”` : ""}${
           json.lengthMm ? `, size ${json.lengthMm}${json.widthMm ? ` × ${json.widthMm}` : ""} mm from the listing` : ""
-        }. Remove any that don't show the piece.`,
+        }.`,
       );
     } catch (e) {
       setState("error");
@@ -159,13 +159,25 @@ export function PiecesEditor({
             ))}
           </div>
           {linkMode[p.id] && <ProductLink onLoaded={(patch) => update(p.id, patch)} />}
-          <PhotoPicker
-            label={pieces.length > 1 ? `Piece ${i + 1} photos` : "Product photos"}
-            hint={`1–4 photos. Include one worn on the ${JEWELRY[p.type].body} if you have it; it helps get the proportions right.`}
-            max={4}
-            files={p.photos}
-            onChange={(photos) => update(p.id, { photos })}
-          />
+          {linkMode[p.id] ? (
+            p.photos.length > 0 && (
+              <PhotoPicker
+                label="Photos from the link"
+                hint="Remove any that don't show the piece."
+                max={p.photos.length}
+                files={p.photos}
+                onChange={(photos) => update(p.id, { photos })}
+              />
+            )
+          ) : (
+            <PhotoPicker
+              label={pieces.length > 1 ? `Piece ${i + 1} photos` : "Product photos"}
+              hint={`1–4 photos. Include one worn on the ${JEWELRY[p.type].body} if you have it; it helps get the proportions right.`}
+              max={4}
+              files={p.photos}
+              onChange={(photos) => update(p.id, { photos })}
+            />
+          )}
           {p.type === "earring" && (
             <div className="grid grid-cols-2 gap-4">
               {(

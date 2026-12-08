@@ -7,11 +7,17 @@ import { PiecesEditor, newPiece, pieceReady, type PieceDraft } from "./PiecesEdi
 
 type Shot = { id: string; url: string | null; demo: boolean; error?: string };
 
+const SECTION_DOTS = ["bg-nwb-pink", "bg-nwb-sky text-white", "bg-nwb-lilac", "bg-nwb-orange text-white", "bg-nwb-mint"];
+
 function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border border-stone-200 bg-white p-6">
-      <h2 className="flex items-center gap-3 text-lg font-semibold">
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-stone-900 text-sm text-white">{n}</span>
+    <section className="rounded-2xl border border-black/10 bg-white p-6">
+      <h2 className="flex items-center gap-3 font-display text-2xl font-bold">
+        <span
+          className={`flex h-9 w-9 items-center justify-center rounded-full font-sans text-sm font-semibold ${SECTION_DOTS[(n - 1) % SECTION_DOTS.length]}`}
+        >
+          {n}
+        </span>
         {title}
       </h2>
       <div className="mt-5 space-y-5">{children}</div>

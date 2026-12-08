@@ -6,6 +6,12 @@ import { PhotoPicker } from "./PhotoPicker";
 export type PieceDraft = { id: number; type: JewelryType; photos: File[]; lengthMm: string; widthMm: string };
 
 const TYPES = Object.keys(JEWELRY) as JewelryType[];
+const CHIP: Record<JewelryType, string> = {
+  earring: "border-nwb-pink bg-nwb-pink",
+  ring: "border-nwb-lilac bg-nwb-lilac",
+  bracelet: "border-nwb-sky bg-nwb-sky text-white",
+  necklace: "border-nwb-mint bg-nwb-mint",
+};
 let nextId = 1;
 export const newPiece = (type: JewelryType = "earring"): PieceDraft => ({
   id: nextId++,
@@ -46,7 +52,7 @@ export function PiecesEditor({
                   aria-checked={p.type === t}
                   onClick={() => update(p.id, { type: t })}
                   className={`rounded-full border px-4 py-1.5 text-sm ${
-                    p.type === t ? "border-stone-900 bg-stone-900 text-white" : "border-stone-300 hover:border-stone-500"
+                    p.type === t ? `${CHIP[t]} font-semibold` : "border-stone-300 hover:border-stone-500"
                   }`}
                 >
                   {JEWELRY[t].label}

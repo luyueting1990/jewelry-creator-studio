@@ -4,7 +4,7 @@ export default function Home() {
   return (
     <main className="mx-auto w-full max-w-3xl px-6 py-12">
       <p className="font-display text-sm font-black uppercase tracking-[0.25em]">Jewelry Creator Studio</p>
-      <h1 className="mt-3 font-display text-5xl font-black leading-[1.05] tracking-tight">A photo shoot for your jewelry, true to the real piece.</h1>
+      <h1 className="mt-3 font-display text-5xl font-black leading-[1.05] tracking-tight">An AI content creator for your jewelry brand.</h1>
       <p className="mt-3 text-stone-600">
         Add earrings, rings, bracelets or necklaces (combine up to 3 pieces, or 10 with membership), your own photos or an AI model, and a
         post, video or storyline whose style you love. You get four on-brand shots that keep every real piece exactly as it is.

@@ -13,7 +13,7 @@ function Section({ n, title, children }: { n: number; title: string; children: R
     <section className="rounded-2xl border border-black/10 bg-white p-6">
       <h2 className="flex items-center gap-3 font-display text-2xl font-bold">
         <span
-          className="flex h-9 w-9 items-center justify-center rounded-full border-[2.5px] border-black font-sans text-sm font-black"
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-black font-sans text-sm font-black text-white"
         >
           {n}
         </span>

@@ -58,9 +58,6 @@ export async function POST(request: Request) {
   if (pieces.length > limit) {
     return Response.json({ error: `Basic combines up to ${limit} pieces. Members can combine up to 10.` }, { status: 403 });
   }
-  if (pieces.some((p) => p.type === "earring" && !(p.lengthMm && p.widthMm))) {
-    return Response.json({ error: "Enter each earring's length and width in mm." }, { status: 400 });
-  }
 
   const reference = form.get("reference");
   const link = String(form.get("referenceLink") ?? "").trim();

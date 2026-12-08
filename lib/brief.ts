@@ -145,7 +145,7 @@ export function piecesScale(pieces: Piece[]): string {
   return pieces
     .map((p, i) => {
       const line =
-        p.type === "earring" && p.lengthMm && p.widthMm
+        p.type === "earring" && p.lengthMm && p.widthMm // without a size, keep the photo's proportions
           ? scaleLine({ lengthMm: p.lengthMm, widthMm: p.widthMm })
           : proportionLine(p.type);
       return pieces.length > 1 ? `Piece ${i + 1}: ${line}` : line;

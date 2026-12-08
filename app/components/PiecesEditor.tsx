@@ -4,7 +4,7 @@ import { JEWELRY, MEMBER_MAX_PIECES, maxPiecesFor, type JewelryType, type Plan }
 import { useState } from "react";
 import { PhotoPicker } from "./PhotoPicker";
 
-export type PieceDraft = { id: number; type: JewelryType; photos: File[]; lengthMm: string; widthMm: string; title?: string };
+export type PieceDraft = { id: number; type: JewelryType; photos: File[]; lengthMm: string; widthMm: string; title?: string; fromLink?: boolean };
 
 const TYPES = Object.keys(JEWELRY) as JewelryType[];
 const CHIP: Record<JewelryType, string> = {
@@ -23,7 +23,8 @@ export const newPiece = (type: JewelryType = "earring"): PieceDraft => ({
 });
 
 export function pieceReady(p: PieceDraft): boolean {
-  return p.photos.length > 0 && (p.type !== "earring" || (Number(p.lengthMm) > 0 && Number(p.widthMm) > 0));
+  // Earrings need their size, unless the photos came from a product link (size is then optional).
+  return p.photos.length > 0 && (p.type !== "earring" || p.fromLink || (Number(p.lengthMm) > 0 && Number(p.widthMm) > 0));
 }
 
 async function dataUrlToFile(url: string, name: string): Promise<File> {
@@ -104,7 +105,6 @@ export function PiecesEditor({
   plan?: Plan;
 }) {
   const limit = maxPiecesFor(plan);
-  const [linkMode, setLinkMode] = useState<Record<number, boolean>>({});
   const update = (id: number, patch: Partial<PieceDraft>) =>
     onChange(pieces.map((p) => (p.id === id ? { ...p, ...patch } : p)));
 
@@ -155,16 +155,16 @@ export function PiecesEditor({
                 key={label}
                 type="button"
                 role="tab"
-                aria-selected={Boolean(linkMode[p.id]) === isLink}
-                onClick={() => setLinkMode({ ...linkMode, [p.id]: isLink })}
-                className={`rounded-full px-3 py-1 ${Boolean(linkMode[p.id]) === isLink ? "bg-black text-white" : "text-stone-600"}`}
+                aria-selected={Boolean(p.fromLink) === isLink}
+                onClick={() => update(p.id, { fromLink: isLink, photos: [] })}
+                className={`rounded-full px-3 py-1 ${Boolean(p.fromLink) === isLink ? "bg-black text-white" : "text-stone-600"}`}
               >
                 {label}
               </button>
             ))}
           </div>
-          {linkMode[p.id] && <ProductLink onLoaded={(patch) => update(p.id, patch)} />}
-          {linkMode[p.id] ? (
+          {p.fromLink && <ProductLink onLoaded={(patch) => update(p.id, patch)} />}
+          {p.fromLink ? (
             p.photos.length > 0 && (
               <PhotoPicker
                 label="Photos from the link"
@@ -193,6 +193,7 @@ export function PiecesEditor({
               ).map(([label, key, ph]) => (
                 <label key={key} className="text-sm font-medium">
                   {label}
+                  {p.fromLink && <span className="font-normal text-stone-500"> (optional)</span>}
                   <input
                     type="number"
                     min={1}

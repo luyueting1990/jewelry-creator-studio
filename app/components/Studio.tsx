@@ -66,7 +66,9 @@ export function Studio() {
       "pieces",
       JSON.stringify(
         pieces.map((p) =>
-          p.type === "earring" ? { type: p.type, lengthMm: Number(p.lengthMm), widthMm: Number(p.widthMm) } : { type: p.type },
+          p.type === "earring" && Number(p.lengthMm) > 0 && Number(p.widthMm) > 0
+            ? { type: p.type, lengthMm: Number(p.lengthMm), widthMm: Number(p.widthMm) }
+            : { type: p.type },
         ),
       ),
     );
@@ -115,6 +117,7 @@ export function Studio() {
     const earrings = pieces.filter((p) => p.type === "earring");
     if (modelMode === "none" || earrings.length !== 1) return;
     const lengthMm = Number(earrings[0].lengthMm);
+    if (!(lengthMm > 0)) return; // no size given (product link), nothing to check against
     await Promise.all(
       list
         .filter((s) => s.url)

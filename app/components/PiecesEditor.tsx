@@ -108,39 +108,44 @@ export function PiecesEditor({
   const update = (id: number, patch: Partial<PieceDraft>) =>
     onChange(pieces.map((p) => (p.id === id ? { ...p, ...patch } : p)));
 
+  const type = pieces[0].type;
+  const label = JEWELRY[type].label;
+
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Jewelry type">
+        {TYPES.map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="radio"
+            aria-checked={type === t}
+            onClick={() => onChange(pieces.map((p) => ({ ...p, type: t })))}
+            className={`rounded-full border px-4 py-1.5 text-sm ${
+              type === t ? `${CHIP[t]} font-semibold` : "border-stone-300 hover:border-stone-500"
+            }`}
+          >
+            {JEWELRY[t].label}
+          </button>
+        ))}
+      </div>
       {pieces.map((p, i) => (
-        <div key={p.id} className={pieces.length > 1 ? "space-y-4 rounded-xl border border-stone-200 p-4" : "space-y-4"}>
-          {pieces.length > 1 && (
-            <p className="font-display text-lg font-bold">
-              Piece {i + 1} <span className="font-sans text-xs font-normal text-stone-500">· same type as the last piece, or pick another</span>
-            </p>
-          )}
+        <div key={p.id} className="space-y-4 rounded-xl border border-stone-200 p-4">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={`Piece ${i + 1} type`}>
-              {TYPES.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  role="radio"
-                  aria-checked={p.type === t}
-                  onClick={() => update(p.id, { type: t })}
-                  className={`rounded-full border px-4 py-1.5 text-sm ${
-                    p.type === t ? `${CHIP[t]} font-semibold` : "border-stone-300 hover:border-stone-500"
-                  }`}
-                >
-                  {JEWELRY[t].label}
-                </button>
-              ))}
-            </div>
+            <p className="font-display text-lg font-bold">
+              {label} {i + 1}
+            </p>
             {pieces.length > 1 && (
               <button
                 type="button"
                 onClick={() => onChange(pieces.filter((q) => q.id !== p.id))}
-                className="text-sm text-stone-500 underline hover:text-stone-900"
+                aria-label={`Delete ${label.toLowerCase()} ${i + 1}`}
+                title="Delete"
+                className="rounded-full p-2 text-stone-500 transition hover:bg-stone-100 hover:text-black"
               >
-                Remove
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
+                </svg>
               </button>
             )}
           </div>
@@ -176,7 +181,7 @@ export function PiecesEditor({
             )
           ) : (
             <PhotoPicker
-              label={pieces.length > 1 ? `Piece ${i + 1} photos` : "Product photos"}
+              label="Product photos"
               hint={`1–4 photos. Include one worn on the ${JEWELRY[p.type].body} if you have it; it helps get the proportions right.`}
               max={4}
               files={p.photos}
@@ -212,10 +217,10 @@ export function PiecesEditor({
       {pieces.length < limit && (
         <button
           type="button"
-          onClick={() => onChange([...pieces, newPiece(pieces[pieces.length - 1].type)])}
+          onClick={() => onChange([...pieces, newPiece(type)])}
           className="rounded-lg border border-dashed border-stone-400 px-4 py-2 text-sm hover:border-stone-900"
         >
-          + Combine another piece ({pieces.length}/{limit})
+          + Add another {label.toLowerCase()} ({pieces.length}/{limit})
         </button>
       )}
       {limit < MEMBER_MAX_PIECES && (

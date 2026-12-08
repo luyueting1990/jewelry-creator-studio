@@ -1,2 +1,21 @@
-# earring-studio
-AI shoot generator for jewelry: product photos + modl photos + style reference into on-brand photos and ideo
+# Earring Studio
+
+AI photo shoots for earrings, true to size. Add an earring's product photos and its real size in mm, a model (your own photos or an AI model described in words), and a style reference (a post link, screenshot or video). Earring Studio writes a shot brief from the reference and generates 4 on-brand photos that keep the real earring at its real scale.
+
+## How it works
+
+1. **Upload** — product photos + length/width in mm, model photos (with consent) or a model description, and a style reference.
+2. **Shot brief** (`app/api/brief`) — Gemini reads the reference (image, video or link) and returns JSON: lighting, framing, pose, background, palette, mood and camera movement, validated with Zod. The mm size becomes a plain-language scale line (`lib/brief.ts`), because image models ignore millimetres but understand "reaches the jawline".
+3. **Generate** (`app/api/generate`) — Nano Banana (Gemini image model) gets the product photos, the model photos or description, and the brief, and returns 4 variations.
+
+Coming next: a scale check with MediaPipe face landmarks, image-to-video with music, accounts and credits.
+
+## Run it
+
+```bash
+npm install
+cp .env.example .env.local   # add GEMINI_API_KEY; without it the app runs in demo mode
+npm run dev
+```
+
+API keys are only used in server routes and never reach the browser.

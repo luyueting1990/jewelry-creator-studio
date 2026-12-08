@@ -1,9 +1,10 @@
 "use client";
 
 import { JEWELRY, MEMBER_MAX_PIECES, maxPiecesFor, type JewelryType, type Plan } from "@/lib/brief";
+import { useState } from "react";
 import { PhotoPicker } from "./PhotoPicker";
 
-export type PieceDraft = { id: number; type: JewelryType; photos: File[]; lengthMm: string; widthMm: string };
+export type PieceDraft = { id: number; type: JewelryType; photos: File[]; lengthMm: string; widthMm: string; title?: string };
 
 const TYPES = Object.keys(JEWELRY) as JewelryType[];
 const CHIP: Record<JewelryType, string> = {
@@ -25,6 +26,74 @@ export function pieceReady(p: PieceDraft): boolean {
   return p.photos.length > 0 && (p.type !== "earring" || (Number(p.lengthMm) > 0 && Number(p.widthMm) > 0));
 }
 
+async function dataUrlToFile(url: string, name: string): Promise<File> {
+  const blob = await (await fetch(url)).blob();
+  return new File([blob], name, { type: blob.type });
+}
+
+/** Paste a product page link; the server pulls its photos (and an earring's size if listed). */
+function ProductLink({ onLoaded }: { onLoaded: (patch: Partial<PieceDraft>) => void }) {
+  const [url, setUrl] = useState("");
+  const [state, setState] = useState<"idle" | "loading" | "error" | "done">("idle");
+  const [message, setMessage] = useState("");
+
+  async function load() {
+    setState("loading");
+    setMessage("");
+    try {
+      const res = await fetch("/api/product-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      const photos = await Promise.all(
+        (json.images as string[]).map((u, i) => dataUrlToFile(u, `product-${i + 1}`)),
+      );
+      const patch: Partial<PieceDraft> = { photos, title: json.title };
+      if (json.lengthMm) patch.lengthMm = String(json.lengthMm);
+      if (json.widthMm) patch.widthMm = String(json.widthMm);
+      onLoaded(patch);
+      setState("done");
+      setMessage(
+        `Got ${photos.length} photo${photos.length === 1 ? "" : "s"}${json.title ? ` from “${json.title}”` : ""}${
+          json.lengthMm ? `, size ${json.lengthMm}${json.widthMm ? ` × ${json.widthMm}` : ""} mm from the listing` : ""
+        }. Remove any that don't show the piece.`,
+      );
+    } catch (e) {
+      setState("error");
+      setMessage(e instanceof Error ? e.message : "Couldn't read that link.");
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <label className="block text-sm font-medium">
+        Product link
+        <div className="mt-1 flex gap-2">
+          <input
+            type="url"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://yourshop.com/products/statement-hoops"
+            className="min-w-0 flex-1 rounded-lg border border-stone-300 px-3 py-2 font-normal outline-none focus:border-black"
+          />
+          <button
+            type="button"
+            onClick={load}
+            disabled={!url.trim() || state === "loading"}
+            className="rounded-full bg-black px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
+          >
+            {state === "loading" ? "Getting…" : "Get photos"}
+          </button>
+        </div>
+      </label>
+      {message && <p className={`text-xs ${state === "error" ? "text-stone-900" : "text-stone-500"}`}>{message}</p>}
+    </div>
+  );
+}
+
 export function PiecesEditor({
   pieces,
   onChange,
@@ -35,6 +104,7 @@ export function PiecesEditor({
   plan?: Plan;
 }) {
   const limit = maxPiecesFor(plan);
+  const [linkMode, setLinkMode] = useState<Record<number, boolean>>({});
   const update = (id: number, patch: Partial<PieceDraft>) =>
     onChange(pieces.map((p) => (p.id === id ? { ...p, ...patch } : p)));
 
@@ -69,6 +139,26 @@ export function PiecesEditor({
               </button>
             )}
           </div>
+          <div className="inline-flex rounded-full border border-stone-300 p-1 text-xs" role="tablist">
+            {(
+              [
+                [false, "Upload photos"],
+                [true, "Product link"],
+              ] as const
+            ).map(([isLink, label]) => (
+              <button
+                key={label}
+                type="button"
+                role="tab"
+                aria-selected={Boolean(linkMode[p.id]) === isLink}
+                onClick={() => setLinkMode({ ...linkMode, [p.id]: isLink })}
+                className={`rounded-full px-3 py-1 ${Boolean(linkMode[p.id]) === isLink ? "bg-black text-white" : "text-stone-600"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {linkMode[p.id] && <ProductLink onLoaded={(patch) => update(p.id, patch)} />}
           <PhotoPicker
             label={pieces.length > 1 ? `Piece ${i + 1} photos` : "Product photos"}
             hint={`1–4 photos. Include one worn on the ${JEWELRY[p.type].body} if you have it; it helps get the proportions right.`}

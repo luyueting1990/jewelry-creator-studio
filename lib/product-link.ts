@@ -1,0 +1,89 @@
+/**
+ * Reads a public product page (Shopify, Etsy, any shop with Open Graph tags) and returns its
+ * main images and text. Runs on the server so the browser isn't blocked by CORS.
+ */
+
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const UA = "Mozilla/5.0 (compatible; JewelryCreatorStudio/1.0)";
+
+/** Blocks localhost and private network addresses so the server can't be used to probe them. */
+export function isSafePublicUrl(raw: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const host = url.hostname.toLowerCase();
+  if (
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    /^(127|10|0)\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    host.includes(":") // IPv6 literals
+  ) {
+    return null;
+  }
+  return url;
+}
+
+function metaAll(html: string, key: string): string[] {
+  const out: string[] = [];
+  const re = new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]*>`, "gi");
+  for (const tag of html.match(re) ?? []) {
+    const m = /content=["']([^"']+)["']/i.exec(tag);
+    if (m) out.push(m[1].replace(/&amp;/g, "&"));
+  }
+  return out;
+}
+
+async function shopifyImages(url: URL): Promise<{ title: string; text: string; images: string[] } | null> {
+  if (!/\/products\//.test(url.pathname)) return null;
+  const jsonUrl = new URL(url.pathname.replace(/\/$/, "") + ".js", url.origin);
+  const res = await fetch(jsonUrl, { headers: { "User-Agent": UA } }).catch(() => null);
+  if (!res?.ok) return null;
+  const p = (await res.json().catch(() => null)) as { title?: string; description?: string; images?: string[] } | null;
+  if (!p?.images?.length) return null;
+  return {
+    title: p.title ?? "",
+    text: (p.description ?? "").replace(/<[^>]+>/g, " "),
+    images: p.images.map((i) => (i.startsWith("//") ? `https:${i}` : i)),
+  };
+}
+
+export type ProductPage = { title: string; text: string; images: { mime: string; data: string }[] };
+
+export async function readProductPage(url: URL): Promise<ProductPage> {
+  let found = await shopifyImages(url);
+  if (!found) {
+    const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "text/html" }, redirect: "follow" });
+    if (!res.ok) throw new Error(`The shop answered ${res.status}`);
+    const html = (await res.text()).slice(0, 2_000_000);
+    const images = [...metaAll(html, "og:image"), ...metaAll(html, "twitter:image")];
+    const title = metaAll(html, "og:title")[0] ?? /<title>([^<]*)<\/title>/i.exec(html)?.[1] ?? "";
+    const text = [metaAll(html, "og:description")[0] ?? "", metaAll(html, "description")[0] ?? ""].join(" ");
+    found = { title, text, images };
+  }
+
+  const unique = [...new Set(found.images)].map((i) => new URL(i, url).toString()).slice(0, MAX_IMAGES);
+  if (!unique.length) throw new Error("No product photos found on that page");
+
+  const images: ProductPage["images"] = [];
+  for (const src of unique) {
+    const safe = isSafePublicUrl(src);
+    if (!safe) continue;
+    const res = await fetch(safe, { headers: { "User-Agent": UA } }).catch(() => null);
+    const mime = res?.headers.get("content-type")?.split(";")[0] ?? "";
+    if (!res?.ok || !mime.startsWith("image/")) continue;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength > MAX_IMAGE_BYTES) continue;
+    images.push({ mime, data: buf.toString("base64") });
+  }
+  if (!images.length) throw new Error("Couldn't download the product photos");
+  return { title: found.title.trim(), text: found.text.replace(/\s+/g, " ").trim().slice(0, 3000), images };
+}

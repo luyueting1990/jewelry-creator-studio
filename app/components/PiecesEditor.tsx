@@ -112,6 +112,11 @@ export function PiecesEditor({
     <div className="space-y-5">
       {pieces.map((p, i) => (
         <div key={p.id} className={pieces.length > 1 ? "space-y-4 rounded-xl border border-stone-200 p-4" : "space-y-4"}>
+          {pieces.length > 1 && (
+            <p className="font-display text-lg font-bold">
+              Piece {i + 1} <span className="font-sans text-xs font-normal text-stone-500">· choose its type</span>
+            </p>
+          )}
           <div className="flex items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={`Piece ${i + 1} type`}>
               {TYPES.map((t) => (

@@ -33,9 +33,13 @@ export async function POST(request: Request) {
 
   const reference = form.get("reference");
   const link = String(form.get("referenceLink") ?? "").trim();
+  const storyline = String(form.get("storyline") ?? "").trim().slice(0, 1000);
   const hasFile = reference instanceof File && reference.size > 0;
-  if (!hasFile && !link) {
-    return Response.json({ error: "Add a style reference: a link, an image or a video." }, { status: 400 });
+  if (!hasFile && !link && !storyline) {
+    return Response.json(
+      { error: "Add a style reference (a link, an image or a video) or write a storyline." },
+      { status: 400 },
+    );
   }
   if (hasFile && reference.size > MAX_REFERENCE_BYTES) {
     return Response.json({ error: "The reference file must be 20 MB or smaller." }, { status: 413 });
@@ -44,12 +48,18 @@ export async function POST(request: Request) {
   const scale = scaleLine(size.data);
 
   if (!hasGeminiKey()) {
-    return Response.json({ brief: DEMO_BRIEF, scale, demo: true });
+    const brief = storyline ? { ...DEMO_BRIEF, camera: `Follows the storyline: ${storyline}` } : DEMO_BRIEF;
+    return Response.json({ brief, scale, demo: true });
   }
 
   const parts: Part[] = [{ text: INSTRUCTIONS }];
   if (hasFile) parts.push(await fileToPart(reference));
   if (link) parts.push({ text: `Style reference link (use its caption and context if you cannot open it): ${link}` });
+  if (storyline) {
+    parts.push({
+      text: `The user also wrote this storyline for the video. Design the look to fit it, and set camera to a 5-second shot plan that tells it (movement, what happens, pacing): ${storyline}`,
+    });
+  }
 
   try {
     const raw = await generateJson(parts);

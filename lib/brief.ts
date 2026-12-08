@@ -153,6 +153,21 @@ export function piecesScale(pieces: Piece[]): string {
     .join("\n");
 }
 
+/** A sentence on how several pieces of the same kind are worn together (a ring stack, layered necklaces). */
+export function stackingLine(pieces: Pick<Piece, "type">[]): string {
+  const counts = pieces.reduce<Record<string, number>>((c, p) => ({ ...c, [p.type]: (c[p.type] ?? 0) + 1 }), {});
+  const how: Record<JewelryType, string> = {
+    earring: "worn as a curated ear stack across both ears or several piercings",
+    ring: "stacked together across the fingers of one or both hands",
+    bracelet: "layered together on the wrist",
+    necklace: "layered at different lengths",
+  };
+  return (Object.entries(counts) as [JewelryType, number][])
+    .filter(([, n]) => n > 1)
+    .map(([type, n]) => `The ${n} ${JEWELRY[type].plural} are ${how[type]}; each stays distinct.`)
+    .join(" ");
+}
+
 export function bodiesFor(pieces: Pick<Piece, "type">[]): string {
   const bodies = [...new Set(pieces.map((p) => JEWELRY[p.type].body))];
   return bodies.length < 2 ? bodies[0] : `${bodies.slice(0, -1).join(", ")} and ${bodies.at(-1)}`;

@@ -114,7 +114,7 @@ export function PiecesEditor({
         <div key={p.id} className={pieces.length > 1 ? "space-y-4 rounded-xl border border-stone-200 p-4" : "space-y-4"}>
           {pieces.length > 1 && (
             <p className="font-display text-lg font-bold">
-              Piece {i + 1} <span className="font-sans text-xs font-normal text-stone-500">· choose its type</span>
+              Piece {i + 1} <span className="font-sans text-xs font-normal text-stone-500">· same type as the last piece, or pick another</span>
             </p>
           )}
           <div className="flex items-center justify-between gap-3">
@@ -211,7 +211,7 @@ export function PiecesEditor({
       {pieces.length < limit && (
         <button
           type="button"
-          onClick={() => onChange([...pieces, newPiece(pieces.some((p) => p.type === "necklace") ? "ring" : "necklace")])}
+          onClick={() => onChange([...pieces, newPiece(pieces[pieces.length - 1].type)])}
           className="rounded-lg border border-dashed border-stone-400 px-4 py-2 text-sm hover:border-stone-900"
         >
           + Combine another piece ({pieces.length}/{limit})

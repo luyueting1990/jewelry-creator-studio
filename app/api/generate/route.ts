@@ -1,4 +1,4 @@
-import { BriefSchema, JEWELRY, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor } from "@/lib/brief";
+import { BriefSchema, JEWELRY, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor, stackingLine } from "@/lib/brief";
 import { fileToPart, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
 import { z } from "zod";
 
@@ -88,6 +88,7 @@ ${
         : `The MODEL is an AI-generated person, not a real individual: ${modelDescription}.`
   }
 ${scale}
+${stackingLine(pieces)}
 Lighting: ${b.lighting}. Framing: ${b.framing}. Pose: ${b.pose}. Background: ${b.background}.
 Color palette: ${b.palette.join(", ")}. Mood: ${b.mood}.
 No text, logos or watermarks.`;

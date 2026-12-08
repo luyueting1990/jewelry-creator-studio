@@ -15,7 +15,11 @@ let loading: Promise<FFmpeg> | null = null;
 
 async function ffmpeg(): Promise<FFmpeg> {
   loading ??= (async () => {
-    const [{ FFmpeg }, { toBlobURL }] = await Promise.all([import("@ffmpeg/ffmpeg"), import("@ffmpeg/util")]);
+    const [{ FFmpeg }, { toBlobURL }] = await Promise.all([
+      // Served from public/ffmpeg (see scripts/copy-ffmpeg.mjs); not bundled.
+      import(/* turbopackIgnore: true */ /* webpackIgnore: true */ "/ffmpeg/index.js" as string) as Promise<typeof import("@ffmpeg/ffmpeg")>,
+      import("@ffmpeg/util"),
+    ]);
     const ff = new FFmpeg();
     await ff.load({
       coreURL: await toBlobURL(`${CORE}/ffmpeg-core.js`, "text/javascript"),

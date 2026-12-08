@@ -1,3 +1,4 @@
+import { checkLimit } from "@/lib/limits";
 import { generateJson, hasGeminiKey } from "@/lib/gemini";
 import { isSafePublicUrl, readProductPage } from "@/lib/product-link";
 import { z } from "zod";
@@ -9,6 +10,8 @@ Return JSON: {"lengthMm": number or null, "widthMm": number or null}. Convert in
 
 /** POST { url } → { title, images: data URLs, lengthMm?, widthMm? } */
 export async function POST(request: Request) {
+  const limited = checkLimit(request, "light");
+  if (limited) return limited;
   const body = z.object({ url: z.string().max(2000) }).safeParse(await request.json().catch(() => null));
   const url = body.success ? isSafePublicUrl(body.data.url.trim()) : null;
   if (!url) return Response.json({ error: "Paste a full product link that starts with https://" }, { status: 400 });

@@ -1,3 +1,4 @@
+import { checkLimit } from "@/lib/limits";
 import { BriefSchema } from "@/lib/brief";
 import { dataUrlToPart, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
 import { z } from "zod";
@@ -13,6 +14,8 @@ Return JSON: {"ideas": ["...", "...", "...", "..."]}`;
 
 /** POST { image?: data URL, brief } → { ideas: string[] } */
 export async function POST(request: Request) {
+  const limited = checkLimit(request, "light");
+  if (limited) return limited;
   const body = z
     .object({ image: z.string().startsWith("data:image/").nullable().optional(), brief: BriefSchema })
     .safeParse(await request.json().catch(() => null));

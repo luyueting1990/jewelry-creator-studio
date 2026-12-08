@@ -1,3 +1,4 @@
+import { checkLimit } from "@/lib/limits";
 import { BriefSchema } from "@/lib/brief";
 import { hasFalKey, submitVideo } from "@/lib/fal";
 import { z } from "zod";
@@ -13,6 +14,8 @@ const Body = z.object({
 
 /** POST { image, brief, storyline?, revision? } → { id } of a 5-second video job. */
 export async function POST(request: Request) {
+  const limited = checkLimit(request, "video");
+  if (limited) return limited;
   const body = Body.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "Pick a shot to animate first." }, { status: 400 });
   if (!hasFalKey()) return Response.json({ id: `demo-${Date.now()}`, demo: true });

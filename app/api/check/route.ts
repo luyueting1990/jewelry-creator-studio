@@ -1,3 +1,4 @@
+import { checkLimit } from "@/lib/limits";
 import { checkScale, type Box } from "@/lib/scale-check";
 import { dataUrlToPart, generateJson, hasGeminiKey } from "@/lib/gemini";
 import { z } from "zod";
@@ -13,6 +14,8 @@ Coordinates are integers normalized to 0-1000. The ear box covers the outer ear 
 
 /** POST { image: data URL, lengthMm } → scale result, or { skipped } when it can't be measured. */
 export async function POST(request: Request) {
+  const limited = checkLimit(request, "light");
+  if (limited) return limited;
   const body = z
     .object({ image: z.string().startsWith("data:image/"), lengthMm: z.number().positive().max(300) })
     .safeParse(await request.json().catch(() => null));

@@ -1,3 +1,4 @@
+import { checkLimit } from "@/lib/limits";
 import { BriefSchema, JEWELRY, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor, stackingLine } from "@/lib/brief";
 import { fileToPart, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
 import { z } from "zod";
@@ -25,6 +26,8 @@ function files(form: FormData, key: string): File[] {
 }
 
 export async function POST(request: Request) {
+  const limited = checkLimit(request, "shots");
+  if (limited) return limited;
   const form = await request.formData();
   const types = z
     .array(JewelryTypeSchema)

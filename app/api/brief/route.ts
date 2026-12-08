@@ -1,3 +1,4 @@
+import { checkLimit } from "@/lib/limits";
 import { BriefSchema, JEWELRY, PiecesSchema, maxPiecesFor, bodiesFor, listPieces, piecesScale, type Brief, type Piece } from "@/lib/brief";
 import { fileToPart, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
 
@@ -45,6 +46,8 @@ If the reference is a video, set camera to its camera movement and pacing (for e
 ${noModel ? "Always frame the shot so every piece is clearly visible." : `Always frame the shot so the ${bodiesFor(pieces)} and every piece are clearly visible.`}`;
 
 export async function POST(request: Request) {
+  const limited = checkLimit(request, "brief");
+  if (limited) return limited;
   const form = await request.formData();
 
   let pieces: Piece[];

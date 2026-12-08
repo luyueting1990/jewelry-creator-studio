@@ -14,6 +14,12 @@ const COMBO_VARIATIONS = [
   "closer crop where the pieces overlap, such as a hand near the ear or neck.",
 ];
 
+const STILL_VARIATIONS = [
+  "a top-down flat lay.",
+  "the pieces on a stand or display at eye level.",
+  "a macro close-up of the most detailed piece.",
+];
+
 function files(form: FormData, key: string): File[] {
   return form.getAll(key).filter((f): f is File => f instanceof File && f.size > 0);
 }
@@ -38,6 +44,7 @@ export async function POST(request: Request) {
   const brief = BriefSchema.safeParse(JSON.parse(String(form.get("brief") ?? "null")));
   const scale = String(form.get("scale") ?? "");
   const modelDescription = String(form.get("modelDescription") ?? "").trim().slice(0, 500);
+  const noModel = form.get("noModel") === "1";
 
   if (pieces.some((p) => p.photos.length < 1 || p.photos.length > MAX_PHOTOS_PER_PIECE)) {
     return Response.json({ error: "Add 1 to 4 photos for each piece." }, { status: 400 });
@@ -48,7 +55,7 @@ export async function POST(request: Request) {
   if (modelPhotos.length > 3) {
     return Response.json({ error: "Add at most 3 model photos." }, { status: 400 });
   }
-  if (modelPhotos.length === 0 && !modelDescription) {
+  if (!noModel && modelPhotos.length === 0 && !modelDescription) {
     return Response.json({ error: "Add model photos or describe the model you want." }, { status: 400 });
   }
   if (!brief.success) {
@@ -63,12 +70,14 @@ export async function POST(request: Request) {
 
   const b = brief.data;
   const wearing = listPieces(pieces);
-  const prompt = `Create a photorealistic editorial jewelry photo of a model wearing ${wearing}${pieces.length > 1 ? " together" : ""}.
+  const prompt = `Create a photorealistic editorial jewelry photo of ${noModel ? `${wearing}, with no person in the shot` : `a model wearing ${wearing}${pieces.length > 1 ? " together" : ""}`}.
 Each piece's images follow its label below: reproduce every piece exactly (shape, color, material, details). Do not redesign or merge them.
 ${
-    modelPhotos.length
-      ? `The images labeled MODEL show the person: keep her face and features recognizable.`
-      : `The MODEL is an AI-generated person, not a real individual: ${modelDescription}.`
+    noModel
+      ? "No people, hands or body parts: show only the jewelry and its setting."
+      : modelPhotos.length
+        ? `The images labeled MODEL show the person: keep her face and features recognizable.`
+        : `The MODEL is an AI-generated person, not a real individual: ${modelDescription}.`
   }
 ${scale}
 Lighting: ${b.lighting}. Framing: ${b.framing}. Pose: ${b.pose}. Background: ${b.background}.
@@ -79,11 +88,15 @@ No text, logos or watermarks.`;
   for (const [i, p] of pieces.entries()) {
     referenceParts.push({ text: `PIECE ${i + 1} (${p.type}):` }, ...(await Promise.all(p.photos.map(fileToPart))));
   }
-  if (modelPhotos.length) {
+  if (!noModel && modelPhotos.length) {
     referenceParts.push({ text: "MODEL:" }, ...(await Promise.all(modelPhotos.map(fileToPart))));
   }
 
-  const extra = pieces.length === 1 ? JEWELRY[pieces[0].type].variations : COMBO_VARIATIONS;
+  const extra = noModel
+    ? STILL_VARIATIONS
+    : pieces.length === 1
+      ? JEWELRY[pieces[0].type].variations
+      : COMBO_VARIATIONS;
   const variations = ["as described.", ...extra].map((v, i) => `Variation ${i + 1}: ${v}`);
 
   const results = await Promise.allSettled(

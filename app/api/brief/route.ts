@@ -15,7 +15,14 @@ const DEMO_BRIEF: Brief = {
   camera: "static",
 };
 
-function demoBrief(pieces: Piece[]): Brief {
+function demoBrief(pieces: Piece[], noModel: boolean): Brief {
+  if (noModel) {
+    return {
+      ...DEMO_BRIEF,
+      framing: "Close still life, every piece in sharp focus, shallow depth of field",
+      pose: "Pieces arranged on a cream linen surface with a soft shadow, no person",
+    };
+  }
   if (pieces.length === 1) {
     const j = JEWELRY[pieces[0].type];
     return { ...DEMO_BRIEF, framing: j.framing, pose: j.pose };
@@ -27,10 +34,14 @@ function demoBrief(pieces: Piece[]): Brief {
   };
 }
 
-const instructions = (pieces: Piece[]) => `You are an art director for a jewelry brand. Study the style reference and describe how to recreate its look in a new photo of a model wearing ${listPieces(pieces)}${pieces.length > 1 ? " together as one styled look" : ""}.
+const instructions = (pieces: Piece[], noModel: boolean) => `You are an art director for a jewelry brand. Study the style reference and describe how to recreate its look in a new photo of ${
+  noModel
+    ? `${listPieces(pieces)} with no person in the shot (still life, flat lay or display); use the pose key for how the pieces are arranged`
+    : `a model wearing ${listPieces(pieces)}${pieces.length > 1 ? " together as one styled look" : ""}`
+}.
 Return JSON with exactly these keys: lighting, framing, pose, background, palette (array of 2-6 plain color names), mood (2-5 words), camera.
 If the reference is a video, set camera to its camera movement and pacing (for example "slow push-in, 2 cuts in 5 seconds"); otherwise set camera to "static".
-Always frame the shot so the ${bodiesFor(pieces)} and every piece are clearly visible.`;
+${noModel ? "Always frame the shot so every piece is clearly visible." : `Always frame the shot so the ${bodiesFor(pieces)} and every piece are clearly visible.`}`;
 
 export async function POST(request: Request) {
   const form = await request.formData();
@@ -64,15 +75,18 @@ export async function POST(request: Request) {
     return Response.json({ error: "The reference file must be 20 MB or smaller." }, { status: 413 });
   }
 
-  const scale = piecesScale(pieces);
+  const noModel = form.get("noModel") === "1";
+  const scale = noModel
+    ? "Keep every piece's exact proportions as shown in its product photos."
+    : piecesScale(pieces);
 
   if (!hasGeminiKey()) {
-    const base = demoBrief(pieces);
+    const base = demoBrief(pieces, noModel);
     const brief = storyline ? { ...base, camera: `Follows the storyline: ${storyline}` } : base;
     return Response.json({ brief, scale, demo: true });
   }
 
-  const parts: Part[] = [{ text: instructions(pieces) }];
+  const parts: Part[] = [{ text: instructions(pieces, noModel) }];
   if (hasFile) parts.push(await fileToPart(reference));
   if (link) parts.push({ text: `Style reference link (use its caption and context if you cannot open it): ${link}` });
   if (storyline) {

@@ -23,7 +23,7 @@ export function Studio() {
   const [pieces, setPieces] = useState<PieceDraft[]>(() => [newPiece()]);
   const [model, setModel] = useState<File[]>([]);
   const [consent, setConsent] = useState(false);
-  const [modelMode, setModelMode] = useState<"photos" | "ai">("photos");
+  const [modelMode, setModelMode] = useState<"photos" | "ai" | "none">("photos");
   const [modelDescription, setModelDescription] = useState("");
   const [refFiles, setRefFiles] = useState<File[]>([]);
   const [refLink, setRefLink] = useState("");
@@ -38,7 +38,8 @@ export function Studio() {
 
   const inputsReady =
     pieces.every(pieceReady) &&
-    (modelMode === "photos" ? model.length > 0 && consent : modelDescription.trim().length > 10) &&
+    (modelMode === "none" ||
+      (modelMode === "photos" ? model.length > 0 && consent : modelDescription.trim().length > 10)) &&
     (refFiles.length > 0 || refLink.trim() || storyline.trim().length > 10);
 
   async function createBrief() {
@@ -46,6 +47,7 @@ export function Studio() {
     setError("");
     setShots([]);
     const form = new FormData();
+    form.set("noModel", modelMode === "none" ? "1" : "");
     form.set(
       "pieces",
       JSON.stringify(
@@ -79,7 +81,8 @@ export function Studio() {
     pieces.forEach((p, i) => p.photos.forEach((f) => form.append(`product${i}`, f)));
     form.set("types", JSON.stringify(pieces.map((p) => p.type)));
     if (modelMode === "photos") model.forEach((f) => form.append("model", f));
-    else form.set("modelDescription", modelDescription);
+    else if (modelMode === "ai") form.set("modelDescription", modelDescription);
+    else form.set("noModel", "1");
     form.set("brief", JSON.stringify(brief));
     form.set("scale", scale);
     try {
@@ -101,12 +104,13 @@ export function Studio() {
         <PiecesEditor pieces={pieces} onChange={setPieces} />
       </Section>
 
-      <Section n={2} title="The model">
+      <Section n={2} title="The model (optional)">
         <div className="inline-flex rounded-full border border-stone-300 p-1 text-sm" role="tablist">
           {(
             [
               ["photos", "Use model photos"],
               ["ai", "Describe an AI model"],
+              ["none", "No model"],
             ] as const
           ).map(([mode, label]) => (
             <button
@@ -121,7 +125,11 @@ export function Studio() {
             </button>
           ))}
         </div>
-        {modelMode === "photos" ? (
+        {modelMode === "none" ? (
+          <p className="text-sm text-stone-600">
+            Jewelry only: still life, flat lay, on a stand or a styled surface. No person in the shot.
+          </p>
+        ) : modelMode === "photos" ? (
           <>
             <PhotoPicker label="Model photos" hint="2–3 clear photos of the face, one in profile if possible." max={3} files={model} onChange={setModel} />
             <label className="flex items-start gap-3 text-sm">

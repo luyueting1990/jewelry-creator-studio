@@ -1,0 +1,234 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { Brief } from "@/lib/brief";
+import { exportVideo, type Resolution } from "@/lib/export-video";
+import { PhotoPicker } from "./PhotoPicker";
+import { INCLUDED_REGENERATIONS } from "./ShotCard";
+
+type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string };
+
+type Props = {
+  shot: { url: string | null; n: number };
+  brief: Brief;
+  storyline: string;
+  musicMode: "recommend" | "upload" | "none";
+  musicFile: File | null;
+};
+
+const IDEAS = ["Slower push-in", "More sparkle on the jewelry", "Warmer golden light", "Model turns her head slowly"];
+
+export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Props) {
+  const [versions, setVersions] = useState<Version[]>([]);
+  const [view, setView] = useState(0);
+  const [revision, setRevision] = useState("");
+  const [resolution, setResolution] = useState<Resolution>("2k");
+  const [track, setTrack] = useState<File[]>(musicFile ? [musicFile] : []);
+  const [musicStart, setMusicStart] = useState(0);
+  const [exporting, setExporting] = useState<number | null>(null);
+  const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
+  const [error, setError] = useState("");
+  const timers = useRef<number[]>([]);
+
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  useEffect(() => () => {
+    if (download) URL.revokeObjectURL(download.url);
+  }, [download]);
+
+  const current = versions[view];
+  const busy = versions.some((v) => v.status === "processing");
+  const left = INCLUDED_REGENERATIONS + 1 - versions.length;
+
+  function poll(id: string) {
+    const tick = async () => {
+      const res = await fetch(`/api/video/${encodeURIComponent(id)}`);
+      const json = await res.json();
+      if (json.status === "processing") {
+        timers.current.push(window.setTimeout(tick, 4000));
+        return;
+      }
+      setVersions((all) => all.map((v) => (v.id === id ? { ...v, ...json } : v)));
+    };
+    timers.current.push(window.setTimeout(tick, 2000));
+  }
+
+  async function make(rev: string) {
+    setError("");
+    setDownload(null);
+    try {
+      const res = await fetch("/api/video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: shot.url ?? "data:image/png;base64,", brief, storyline: storyline || undefined, revision: rev || undefined }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      const v: Version = { id: json.id, status: "processing", url: null, demo: json.demo, revision: rev || undefined };
+      setVersions((all) => {
+        setView(all.length);
+        return [...all, v];
+      });
+      setRevision("");
+      poll(json.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't start the video.");
+    }
+  }
+
+  async function exportCurrent() {
+    if (!current?.url) return;
+    setError("");
+    setExporting(0);
+    try {
+      const blob = await exportVideo(current.url, {
+        resolution,
+        music: musicMode === "none" ? null : track[0] ?? null,
+        musicStart,
+        onProgress: (p) => setExporting(Math.round(p * 100)),
+      });
+      setDownload({ url: URL.createObjectURL(blob), name: `jewelry-creator-studio-video-v${view + 1}-${resolution}.mp4` });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Export failed.");
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-black/10 bg-white p-6">
+      <h2 className="flex items-center gap-3 font-display text-2xl font-bold">
+        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-nwb-cobalt font-sans text-sm font-semibold text-white">▶</span>
+        Video from shot {shot.n}
+      </h2>
+      <p className="mt-2 text-sm text-stone-600">5 seconds, MP4, 30 fps. Versions preview here; export the one you like in 2K or 4K.</p>
+
+      {versions.length === 0 ? (
+        <button
+          type="button"
+          onClick={() => make("")}
+          className="mt-5 rounded-full bg-black px-6 py-3 text-sm font-medium text-white"
+        >
+          Make the video
+        </button>
+      ) : (
+        <div className="mt-5 grid gap-6 sm:grid-cols-[minmax(0,240px)_1fr]">
+          <div className="space-y-2">
+            <div className="flex aspect-[9/16] items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-nwb-sky/40 to-nwb-lilac/40 text-center text-sm text-stone-600">
+              {current?.status === "processing" && "Filming… about 1–2 minutes"}
+              {current?.status === "failed" && `Failed: ${current.error}`}
+              {current?.status === "done" &&
+                (current.url ? (
+                  <video src={current.url} controls loop playsInline className="h-full w-full object-cover" />
+                ) : (
+                  <span className="p-4">Version {view + 1} plays here once the fal.ai key is added.</span>
+                ))}
+            </div>
+            <div className="flex items-center justify-center gap-2 text-sm text-stone-500">
+              <button type="button" onClick={() => setView(Math.max(0, view - 1))} disabled={view === 0} className="px-2 disabled:opacity-30" aria-label="Previous version">
+                ‹
+              </button>
+              v{view + 1}/{versions.length}
+              <button type="button" onClick={() => setView(Math.min(versions.length - 1, view + 1))} disabled={view === versions.length - 1} className="px-2 disabled:opacity-30" aria-label="Next version">
+                ›
+              </button>
+            </div>
+            {current?.revision && <p className="text-center text-xs text-stone-500">“{current.revision}”</p>}
+          </div>
+
+          <div className="space-y-5 text-sm">
+            <div className="space-y-2">
+              <p className="font-medium">Revise</p>
+              <div className="flex flex-wrap gap-2">
+                {IDEAS.map((idea) => (
+                  <button
+                    key={idea}
+                    type="button"
+                    onClick={() => setRevision(idea)}
+                    className={`rounded-full border px-3 py-1 text-xs ${revision === idea ? "border-black bg-nwb-lilac" : "border-stone-300 hover:border-stone-500"}`}
+                  >
+                    {idea}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={revision}
+                  onChange={(e) => setRevision(e.target.value)}
+                  maxLength={300}
+                  placeholder="What should change?"
+                  className="min-w-0 flex-1 rounded-lg border border-stone-300 px-3 py-1.5 text-xs outline-none focus:border-black"
+                />
+                <button
+                  type="button"
+                  onClick={() => make(revision)}
+                  disabled={busy || left <= 0}
+                  className="rounded-full bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+                >
+                  Regenerate
+                </button>
+              </div>
+              <p className="text-xs text-stone-500">
+                {left > 0 ? `${left} of ${INCLUDED_REGENERATIONS} video regenerations left.` : "No regenerations left on Basic. Plans add more."}
+              </p>
+            </div>
+
+            {musicMode !== "none" && (
+              <div className="space-y-2">
+                <p className="font-medium">Music</p>
+                <PhotoPicker
+                  label={musicMode === "recommend" ? "Add the track you picked (optional)" : "Your track"}
+                  hint="The music is trimmed to 5 seconds and fades out at the end."
+                  max={1}
+                  accept="audio/*"
+                  files={track}
+                  onChange={setTrack}
+                />
+                {track[0] && (
+                  <label className="block text-xs">
+                    Start the music at {musicStart}s
+                    <input type="range" min={0} max={60} value={musicStart} onChange={(e) => setMusicStart(Number(e.target.value))} className="mt-1 w-full" />
+                  </label>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <p className="font-medium">Export</p>
+              <div className="inline-flex rounded-full border border-stone-300 p-1 text-xs" role="tablist">
+                {(["2k", "4k"] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    role="tab"
+                    aria-selected={resolution === r}
+                    onClick={() => setResolution(r)}
+                    className={`rounded-full px-3 py-1 ${resolution === r ? "bg-black text-white" : "text-stone-600"}`}
+                  >
+                    {r.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={exportCurrent}
+                  disabled={!current?.url || exporting !== null}
+                  className="rounded-full bg-nwb-cobalt px-4 py-2 text-xs font-medium text-white disabled:opacity-40"
+                >
+                  {exporting !== null ? `Exporting… ${exporting}%` : `Export MP4 (${resolution.toUpperCase()})`}
+                </button>
+                {download && (
+                  <a href={download.url} download={download.name} className="text-xs underline">
+                    Download {download.name}
+                  </a>
+                )}
+              </div>
+              <p className="text-xs text-stone-500">Export runs in your browser; 4K takes a minute or two.</p>
+            </div>
+          </div>
+        </div>
+      )}
+      {error && <p className="mt-4 rounded-lg border border-stone-300 bg-stone-100 px-4 py-3 text-sm">{error}</p>}
+    </section>
+  );
+}

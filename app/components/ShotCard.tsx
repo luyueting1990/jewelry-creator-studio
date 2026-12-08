@@ -17,9 +17,11 @@ type Props = {
   disabled: boolean;
   onRegenerate: (revision: string) => void;
   onIdeas: (shot: Shot) => Promise<string[]>;
+  onVideo: (shot: Shot) => void;
+  isVideoShot: boolean;
 };
 
-export function ShotCard({ n, versions, checks, busy, disabled, onRegenerate, onIdeas }: Props) {
+export function ShotCard({ n, versions, checks, busy, disabled, onRegenerate, onIdeas, onVideo, isVideoShot }: Props) {
   const [view, setView] = useState(versions.length - 1);
   const [seen, setSeen] = useState(versions.length);
   const [ideas, setIdeas] = useState<string[] | null>(null);
@@ -90,11 +92,20 @@ export function ShotCard({ n, versions, checks, busy, disabled, onRegenerate, on
               </span>
             )}
           </span>
+          <span className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => onVideo(shot)}
+            className={`rounded-full px-3 py-1 text-xs font-medium ${isVideoShot ? "bg-nwb-cobalt text-white" : "border border-stone-300 hover:border-black"}`}
+          >
+            {isVideoShot ? "In the video ▶" : "Make video ▶"}
+          </button>
           {shot.url && (
             <a href={shot.url} download={`jewelry-creator-studio-shot-${n}-v${view + 1}.png`} className="underline">
               Download
             </a>
           )}
+          </span>
         </div>
 
         {ideas ? (

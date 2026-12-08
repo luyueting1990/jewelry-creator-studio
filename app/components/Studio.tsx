@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Brief } from "@/lib/brief";
 import { PhotoPicker } from "./PhotoPicker";
 import { ShotCard, type Check, type Shot } from "./ShotCard";
+import { VideoStudio } from "./VideoStudio";
 import { PiecesEditor, newPiece, pieceReady, type PieceDraft } from "./PiecesEditor";
 
 
@@ -44,6 +45,7 @@ export function Studio() {
   const [shots, setShots] = useState<Shot[][]>([]); // one list of versions per shot
   const [checks, setChecks] = useState<Record<string, Check | undefined>>({});
   const [reshooting, setReshooting] = useState<number | null>(null);
+  const [videoShot, setVideoShot] = useState<{ shot: Shot; n: number } | null>(null);
   const [demo, setDemo] = useState(false);
   const [busy, setBusy] = useState<"brief" | "shots" | null>(null);
   const [error, setError] = useState("");
@@ -140,6 +142,7 @@ export function Studio() {
     try {
       const list = await postShots(shotForm());
       setShots(list.map((s) => [s]));
+      setVideoShot(null);
       setChecks({});
       void runScaleCheck(list);
     } catch (e) {
@@ -412,10 +415,23 @@ export function Studio() {
                 disabled={busy !== null || reshooting !== null}
                 onRegenerate={(revision) => regenerate(i, revision)}
                 onIdeas={ideasFor}
+                onVideo={(shot) => setVideoShot({ shot, n: i + 1 })}
+                isVideoShot={videoShot?.n === i + 1}
               />
             ))}
           </div>
         </section>
+      )}
+
+      {videoShot && brief && (
+        <VideoStudio
+          key={videoShot.shot.id}
+          shot={{ url: videoShot.shot.url, n: videoShot.n }}
+          brief={brief}
+          storyline={storyline}
+          musicMode={musicMode}
+          musicFile={musicMode === "upload" ? (musicFiles[0] ?? null) : null}
+        />
       )}
     </div>
   );

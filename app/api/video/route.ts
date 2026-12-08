@@ -1,0 +1,36 @@
+import { BriefSchema } from "@/lib/brief";
+import { hasFalKey, submitVideo } from "@/lib/fal";
+import { z } from "zod";
+
+export const maxDuration = 30;
+
+const Body = z.object({
+  image: z.string().startsWith("data:image/").max(4_000_000),
+  brief: BriefSchema,
+  storyline: z.string().max(1000).optional(),
+  revision: z.string().max(300).optional(),
+});
+
+/** POST { image, brief, storyline?, revision? } → { id } of a 5-second video job. */
+export async function POST(request: Request) {
+  const body = Body.safeParse(await request.json().catch(() => null));
+  if (!body.success) return Response.json({ error: "Pick a shot to animate first." }, { status: 400 });
+  if (!hasFalKey()) return Response.json({ id: `demo-${Date.now()}`, demo: true });
+
+  const { brief, storyline, revision } = body.data;
+  const prompt = [
+    `A 5-second jewelry video made from this photo. Camera and pacing: ${brief.camera === "static" ? "slow, gentle push-in" : brief.camera}.`,
+    storyline ? `What happens: ${storyline}.` : "",
+    `Lighting: ${brief.lighting}. Mood: ${brief.mood}.`,
+    "Keep every piece of jewelry exactly as in the photo: same shape, color, size and details. Natural, elegant motion; the jewelry catches the light.",
+    revision ? `Change requested by the user: ${revision}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  try {
+    return Response.json({ id: await submitVideo(body.data.image, prompt), demo: false });
+  } catch (err) {
+    return Response.json({ error: err instanceof Error ? err.message : "Couldn't start the video" }, { status: 502 });
+  }
+}

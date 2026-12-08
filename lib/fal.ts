@@ -1,0 +1,45 @@
+/**
+ * Minimal fal.ai queue client for image-to-video. Server only: the key never reaches the browser.
+ * Video takes 1–2 minutes, so we submit a job and the browser polls its status.
+ */
+
+const QUEUE = "https://queue.fal.run";
+export const VIDEO_MODEL = process.env.FAL_VIDEO_MODEL ?? "fal-ai/kling-video/v2.5-turbo/pro/image-to-video";
+
+export function hasFalKey(): boolean {
+  return Boolean(process.env.FAL_KEY);
+}
+
+async function fal(path: string, init?: RequestInit) {
+  const key = process.env.FAL_KEY;
+  if (!key) throw new Error("FAL_KEY is not set");
+  const res = await fetch(`${QUEUE}/${path}`, {
+    ...init,
+    headers: { Authorization: `Key ${key}`, "Content-Type": "application/json", ...init?.headers },
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.detail ?? json.error ?? `fal.ai error ${res.status}`);
+  return json;
+}
+
+/** Starts a 5-second clip from one shot. Returns the job id. */
+export async function submitVideo(imageUrl: string, prompt: string): Promise<string> {
+  const json = await fal(VIDEO_MODEL, {
+    method: "POST",
+    body: JSON.stringify({ prompt, image_url: imageUrl, duration: "5" }),
+  });
+  return json.request_id as string;
+}
+
+export type VideoStatus = { status: "processing" } | { status: "done"; url: string } | { status: "failed"; error: string };
+
+export async function videoStatus(id: string): Promise<VideoStatus> {
+  // fal's status/result URLs use the model's base path (first two segments).
+  const base = VIDEO_MODEL.split("/").slice(0, 2).join("/");
+  const s = await fal(`${base}/requests/${id}/status`);
+  if (s.status === "IN_QUEUE" || s.status === "IN_PROGRESS") return { status: "processing" };
+  if (s.status !== "COMPLETED") return { status: "failed", error: String(s.status) };
+  const result = await fal(`${base}/requests/${id}`);
+  const url = result?.video?.url;
+  return url ? { status: "done", url } : { status: "failed", error: result?.error ?? "No video returned" };
+}

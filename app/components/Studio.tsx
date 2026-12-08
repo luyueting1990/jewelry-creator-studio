@@ -266,7 +266,7 @@ export function Studio() {
         {!inputsReady && <span className="text-xs text-stone-500">Fill in the sections above to continue.</span>}
       </div>
 
-      {error && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {error && <p className="rounded-lg bg-stone-100 px-4 py-3 text-sm text-stone-900 border border-stone-300">{error}</p>}
 
       {brief && (
         <section className="rounded-2xl border border-stone-200 bg-white p-6">
@@ -321,7 +321,7 @@ export function Studio() {
             type="button"
             disabled={busy !== null}
             onClick={generate}
-            className="mt-6 rounded-full bg-rose-600 px-6 py-3 text-sm font-medium text-white transition hover:bg-rose-500 disabled:opacity-40"
+            className="mt-6 rounded-full bg-stone-900 px-6 py-3 text-sm font-medium text-white transition hover:bg-stone-700 disabled:opacity-40"
           >
             {busy === "shots" ? "Shooting 4 photos… (about 30 seconds)" : "Generate 4 shots"}
           </button>
@@ -338,7 +338,7 @@ export function Studio() {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={s.url} alt={`Shot ${i + 1}`} className="aspect-[4/5] w-full object-cover" />
                 ) : (
-                  <div className="flex aspect-[4/5] items-center justify-center bg-gradient-to-br from-stone-100 to-rose-100 p-6 text-center text-sm text-stone-500">
+                  <div className="flex aspect-[4/5] items-center justify-center bg-gradient-to-br from-stone-100 to-stone-200 p-6 text-center text-sm text-stone-500">
                     {s.demo ? `Shot ${i + 1} appears here once the Gemini API key is added.` : `Shot ${i + 1} failed: ${s.error}`}
                   </div>
                 )}

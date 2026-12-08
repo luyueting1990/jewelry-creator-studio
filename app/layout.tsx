@@ -21,7 +21,7 @@ const display = Bodoni_Moda({
 
 export const metadata: Metadata = {
   title: "Jewelry Creator Studio",
-  description: "An AI content creator for your jewelry brand: on-brand photos and videos that keep every real piece exactly as it is.",
+  description: "An AI content creator customized for your jewelry brand: on-brand photos and videos that keep every real piece exactly as it is.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

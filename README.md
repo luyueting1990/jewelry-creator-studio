@@ -1,6 +1,6 @@
 # Jewelry Creator Studio
 
-An AI content creator for your jewelry brand. Add up to 3 pieces (earrings, rings, bracelets, necklaces) with product photos (earrings also take their real size in mm), a model (your own photos, an AI model described in words, or no model), a style reference or storyline, and music. Jewelry Creator Studio writes a shot brief and generates 4 on-brand photos that keep every real piece exactly as it is.
+An AI content creator customized for your jewelry brand. Add up to 3 pieces (earrings, rings, bracelets, necklaces) with product photos (earrings also take their real size in mm), a model (your own photos, an AI model described in words, or no model), a style reference or storyline, and music. Jewelry Creator Studio writes a shot brief and generates 4 on-brand photos that keep every real piece exactly as it is.
 
 ## How it works
 

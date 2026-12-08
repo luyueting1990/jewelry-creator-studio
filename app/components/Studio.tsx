@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Brief } from "@/lib/brief";
 import { PhotoPicker } from "./PhotoPicker";
+import { PiecesEditor, newPiece, pieceReady, type PieceDraft } from "./PiecesEditor";
 
 type Shot = { id: string; url: string | null; demo: boolean; error?: string };
 
@@ -19,9 +20,7 @@ function Section({ n, title, children }: { n: number; title: string; children: R
 }
 
 export function Studio() {
-  const [product, setProduct] = useState<File[]>([]);
-  const [lengthMm, setLengthMm] = useState("");
-  const [widthMm, setWidthMm] = useState("");
+  const [pieces, setPieces] = useState<PieceDraft[]>(() => [newPiece()]);
   const [model, setModel] = useState<File[]>([]);
   const [consent, setConsent] = useState(false);
   const [modelMode, setModelMode] = useState<"photos" | "ai">("photos");
@@ -38,9 +37,7 @@ export function Studio() {
   const [error, setError] = useState("");
 
   const inputsReady =
-    product.length > 0 &&
-    Number(lengthMm) > 0 &&
-    Number(widthMm) > 0 &&
+    pieces.every(pieceReady) &&
     (modelMode === "photos" ? model.length > 0 && consent : modelDescription.trim().length > 10) &&
     (refFiles.length > 0 || refLink.trim() || storyline.trim().length > 10);
 
@@ -49,8 +46,14 @@ export function Studio() {
     setError("");
     setShots([]);
     const form = new FormData();
-    form.set("lengthMm", lengthMm);
-    form.set("widthMm", widthMm);
+    form.set(
+      "pieces",
+      JSON.stringify(
+        pieces.map((p) =>
+          p.type === "earring" ? { type: p.type, lengthMm: Number(p.lengthMm), widthMm: Number(p.widthMm) } : { type: p.type },
+        ),
+      ),
+    );
     form.set("referenceLink", refLink);
     form.set("storyline", storyline);
     if (refFiles[0]) form.set("reference", refFiles[0]);
@@ -73,7 +76,8 @@ export function Studio() {
     setBusy("shots");
     setError("");
     const form = new FormData();
-    product.forEach((f) => form.append("product", f));
+    pieces.forEach((p, i) => p.photos.forEach((f) => form.append(`product${i}`, f)));
+    form.set("types", JSON.stringify(pieces.map((p) => p.type)));
     if (modelMode === "photos") model.forEach((f) => form.append("model", f));
     else form.set("modelDescription", modelDescription);
     form.set("brief", JSON.stringify(brief));
@@ -93,33 +97,8 @@ export function Studio() {
 
   return (
     <div className="space-y-6">
-      <Section n={1} title="The earring">
-        <PhotoPicker
-          label="Product photos"
-          hint="1–4 photos. Include one on the ear if you have it; it helps the model get the scale right."
-          max={4}
-          files={product}
-          onChange={setProduct}
-        />
-        <div className="grid grid-cols-2 gap-4">
-          {[
-            ["Length (mm)", lengthMm, setLengthMm, "e.g. 65"],
-            ["Width (mm)", widthMm, setWidthMm, "e.g. 30"],
-          ].map(([label, value, set, ph]) => (
-            <label key={label as string} className="text-sm font-medium">
-              {label as string}
-              <input
-                type="number"
-                min={1}
-                inputMode="decimal"
-                value={value as string}
-                placeholder={ph as string}
-                onChange={(e) => (set as (v: string) => void)(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal outline-none focus:border-stone-900"
-              />
-            </label>
-          ))}
-        </div>
+      <Section n={1} title="The jewelry">
+        <PiecesEditor pieces={pieces} onChange={setPieces} />
       </Section>
 
       <Section n={2} title="The model">
@@ -194,7 +173,7 @@ export function Studio() {
             onChange={(e) => setStoryline(e.target.value)}
             rows={3}
             maxLength={1000}
-            placeholder="e.g. She steps out of the shade into golden-hour light, turns her head, and the earring catches the sun."
+            placeholder={`e.g. She steps out of the shade into golden-hour light and the ${pieces[0].type} catches the sun.`}
             className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal outline-none focus:border-stone-900"
           />
         </label>

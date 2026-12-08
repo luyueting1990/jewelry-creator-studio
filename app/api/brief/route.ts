@@ -1,4 +1,4 @@
-import { BriefSchema, EarringSizeSchema, scaleLine, type Brief } from "@/lib/brief";
+import { BriefSchema, JEWELRY, PiecesSchema, bodiesFor, listPieces, piecesScale, type Brief, type Piece } from "@/lib/brief";
 import { fileToPart, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
 
 export const maxDuration = 60;
@@ -7,28 +7,42 @@ const MAX_REFERENCE_BYTES = 20 * 1024 * 1024; // Gemini inline limit per request
 
 const DEMO_BRIEF: Brief = {
   lighting: "Soft window light from the left, late afternoon, gentle shadows",
-  framing: "Tight three-quarter profile close-up, ear and jawline in focus",
-  pose: "Head tilted slightly down, hair tucked behind the ear, chin relaxed",
+  framing: JEWELRY.earring.framing,
+  pose: JEWELRY.earring.pose,
   background: "Warm cream plaster wall, slightly out of focus",
   palette: ["cream", "terracotta", "gold"],
   mood: "quiet, editorial, warm",
   camera: "static",
 };
 
-const INSTRUCTIONS = `You are an art director for a jewelry brand. Study the style reference and describe how to recreate its look in a new photo of a model wearing statement earrings.
+function demoBrief(pieces: Piece[]): Brief {
+  if (pieces.length === 1) {
+    const j = JEWELRY[pieces[0].type];
+    return { ...DEMO_BRIEF, framing: j.framing, pose: j.pose };
+  }
+  return {
+    ...DEMO_BRIEF,
+    framing: `Portrait framed so the ${bodiesFor(pieces)} are all clearly visible`,
+    pose: "Hand raised near the face, head turned slightly, hair pushed back",
+  };
+}
+
+const instructions = (pieces: Piece[]) => `You are an art director for a jewelry brand. Study the style reference and describe how to recreate its look in a new photo of a model wearing ${listPieces(pieces)}${pieces.length > 1 ? " together as one styled look" : ""}.
 Return JSON with exactly these keys: lighting, framing, pose, background, palette (array of 2-6 plain color names), mood (2-5 words), camera.
 If the reference is a video, set camera to its camera movement and pacing (for example "slow push-in, 2 cuts in 5 seconds"); otherwise set camera to "static".
-Always frame the shot so the ear and earring are clearly visible.`;
+Always frame the shot so the ${bodiesFor(pieces)} and every piece are clearly visible.`;
 
 export async function POST(request: Request) {
   const form = await request.formData();
 
-  const size = EarringSizeSchema.safeParse({
-    lengthMm: Number(form.get("lengthMm")),
-    widthMm: Number(form.get("widthMm")),
-  });
-  if (!size.success) {
-    return Response.json({ error: "Enter the earring's length and width in mm." }, { status: 400 });
+  let pieces: Piece[];
+  try {
+    pieces = PiecesSchema.parse(JSON.parse(String(form.get("pieces") ?? "[]")));
+  } catch {
+    return Response.json({ error: "Add 1 to 3 pieces." }, { status: 400 });
+  }
+  if (pieces.some((p) => p.type === "earring" && !(p.lengthMm && p.widthMm))) {
+    return Response.json({ error: "Enter each earring's length and width in mm." }, { status: 400 });
   }
 
   const reference = form.get("reference");
@@ -45,14 +59,15 @@ export async function POST(request: Request) {
     return Response.json({ error: "The reference file must be 20 MB or smaller." }, { status: 413 });
   }
 
-  const scale = scaleLine(size.data);
+  const scale = piecesScale(pieces);
 
   if (!hasGeminiKey()) {
-    const brief = storyline ? { ...DEMO_BRIEF, camera: `Follows the storyline: ${storyline}` } : DEMO_BRIEF;
+    const base = demoBrief(pieces);
+    const brief = storyline ? { ...base, camera: `Follows the storyline: ${storyline}` } : base;
     return Response.json({ brief, scale, demo: true });
   }
 
-  const parts: Part[] = [{ text: INSTRUCTIONS }];
+  const parts: Part[] = [{ text: instructions(pieces) }];
   if (hasFile) parts.push(await fileToPart(reference));
   if (link) parts.push({ text: `Style reference link (use its caption and context if you cannot open it): ${link}` });
   if (storyline) {

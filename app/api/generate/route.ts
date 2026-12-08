@@ -1,14 +1,17 @@
-import { BriefSchema } from "@/lib/brief";
+import { BriefSchema, JEWELRY, JewelryTypeSchema, MAX_PIECES, listPieces } from "@/lib/brief";
 import { fileToPart, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
+import { z } from "zod";
 
 export const maxDuration = 120;
 
 const SHOT_COUNT = 4;
-const VARIATIONS = [
-  "Variation 1: as described.",
-  "Variation 2: slightly wider framing that still shows the ear clearly.",
-  "Variation 3: the model turns a little more toward the camera.",
-  "Variation 4: closer crop with the earring as the hero.",
+const MAX_PHOTOS_PER_PIECE = 4;
+const MAX_PRODUCT_PHOTOS = 8; // keeps the image request small enough to stay accurate
+
+const COMBO_VARIATIONS = [
+  "wider framing that shows every piece and part of the outfit.",
+  "the model turns a little more toward the camera.",
+  "closer crop where the pieces overlap, such as a hand near the ear or neck.",
 ];
 
 function files(form: FormData, key: string): File[] {
@@ -17,14 +20,25 @@ function files(form: FormData, key: string): File[] {
 
 export async function POST(request: Request) {
   const form = await request.formData();
-  const productPhotos = files(form, "product");
+  const types = z
+    .array(JewelryTypeSchema)
+    .min(1)
+    .max(MAX_PIECES)
+    .safeParse(JSON.parse(String(form.get("types") ?? "[]")));
+  if (!types.success) {
+    return Response.json({ error: "Add 1 to 3 pieces." }, { status: 400 });
+  }
+  const pieces = types.data.map((type, i) => ({ type, photos: files(form, `product${i}`) }));
   const modelPhotos = files(form, "model");
   const brief = BriefSchema.safeParse(JSON.parse(String(form.get("brief") ?? "null")));
   const scale = String(form.get("scale") ?? "");
   const modelDescription = String(form.get("modelDescription") ?? "").trim().slice(0, 500);
 
-  if (productPhotos.length < 1 || productPhotos.length > 4) {
-    return Response.json({ error: "Add 1 to 4 product photos." }, { status: 400 });
+  if (pieces.some((p) => p.photos.length < 1 || p.photos.length > MAX_PHOTOS_PER_PIECE)) {
+    return Response.json({ error: "Add 1 to 4 photos for each piece." }, { status: 400 });
+  }
+  if (pieces.reduce((n, p) => n + p.photos.length, 0) > MAX_PRODUCT_PHOTOS) {
+    return Response.json({ error: `Use at most ${MAX_PRODUCT_PHOTOS} product photos in total.` }, { status: 400 });
   }
   if (modelPhotos.length > 3) {
     return Response.json({ error: "Add at most 3 model photos." }, { status: 400 });
@@ -43,25 +57,32 @@ export async function POST(request: Request) {
   }
 
   const b = brief.data;
-  const prompt = `Create a photorealistic editorial jewelry photo.
-The first ${productPhotos.length} image(s) show the EARRING: reproduce it exactly (shape, color, material, details). Do not redesign it.
+  const wearing = listPieces(pieces);
+  const prompt = `Create a photorealistic editorial jewelry photo of a model wearing ${wearing}${pieces.length > 1 ? " together" : ""}.
+Each piece's images follow its label below: reproduce every piece exactly (shape, color, material, details). Do not redesign or merge them.
 ${
     modelPhotos.length
-      ? `The next ${modelPhotos.length} image(s) show the MODEL: keep her face and features recognizable. She wears the earring.`
-      : `The MODEL is an AI-generated person, not a real individual: ${modelDescription}. She wears the earring.`
+      ? `The images labeled MODEL show the person: keep her face and features recognizable.`
+      : `The MODEL is an AI-generated person, not a real individual: ${modelDescription}.`
   }
 ${scale}
 Lighting: ${b.lighting}. Framing: ${b.framing}. Pose: ${b.pose}. Background: ${b.background}.
 Color palette: ${b.palette.join(", ")}. Mood: ${b.mood}.
 No text, logos or watermarks.`;
 
-  const referenceParts: Part[] = [
-    ...(await Promise.all(productPhotos.map(fileToPart))),
-    ...(await Promise.all(modelPhotos.map(fileToPart))),
-  ];
+  const referenceParts: Part[] = [];
+  for (const [i, p] of pieces.entries()) {
+    referenceParts.push({ text: `PIECE ${i + 1} (${p.type}):` }, ...(await Promise.all(p.photos.map(fileToPart))));
+  }
+  if (modelPhotos.length) {
+    referenceParts.push({ text: "MODEL:" }, ...(await Promise.all(modelPhotos.map(fileToPart))));
+  }
+
+  const extra = pieces.length === 1 ? JEWELRY[pieces[0].type].variations : COMBO_VARIATIONS;
+  const variations = ["as described.", ...extra].map((v, i) => `Variation ${i + 1}: ${v}`);
 
   const results = await Promise.allSettled(
-    VARIATIONS.slice(0, SHOT_COUNT).map((v) => generateImage([{ text: `${prompt}\n${v}` }, ...referenceParts])),
+    variations.slice(0, SHOT_COUNT).map((v) => generateImage([{ text: `${prompt}\n${v}` }, ...referenceParts])),
   );
 
   const shots = results.map((r, i) =>

@@ -20,6 +20,69 @@ export const EarringSizeSchema = z.object({
   widthMm: z.number().positive().max(200),
 });
 
+export const JewelryTypeSchema = z.enum(["earring", "ring", "bracelet", "necklace"]);
+export type JewelryType = z.infer<typeof JewelryTypeSchema>;
+
+/** Per-type wording. Only earrings ask for measurements; the others keep the proportions in the product photos. */
+export const JEWELRY: Record<
+  JewelryType,
+  { label: string; plural: string; body: string; framing: string; pose: string; variations: string[] }
+> = {
+  earring: {
+    label: "Earring",
+    plural: "earrings",
+    body: "ear",
+    framing: "Tight three-quarter profile close-up, ear and jawline in focus",
+    pose: "Head tilted slightly down, hair tucked behind the ear, chin relaxed",
+    variations: [
+      "slightly wider framing that still shows the ear clearly.",
+      "the model turns a little more toward the camera.",
+      "closer crop with the earring as the hero.",
+    ],
+  },
+  ring: {
+    label: "Ring",
+    plural: "rings",
+    body: "hand",
+    framing: "Close-up of the hand, ring finger in sharp focus, face softly out of focus behind",
+    pose: "Hand resting lightly near the collarbone, fingers relaxed and slightly spread",
+    variations: [
+      "slightly wider framing that shows the hand near the face.",
+      "a different natural hand gesture.",
+      "macro crop with the ring as the hero.",
+    ],
+  },
+  bracelet: {
+    label: "Bracelet",
+    plural: "bracelets",
+    body: "wrist",
+    framing: "Close-up of the wrist and forearm, bracelet in sharp focus",
+    pose: "Arm bent, wrist turned slightly toward the camera, hand relaxed",
+    variations: [
+      "wider framing that shows the arm and part of the outfit.",
+      "the wrist rests on the chin or touches the hair.",
+      "macro crop with the bracelet as the hero.",
+    ],
+  },
+  necklace: {
+    label: "Necklace",
+    plural: "necklaces",
+    body: "neck and collarbone",
+    framing: "Chest-up portrait, neckline and collarbone in sharp focus",
+    pose: "Shoulders relaxed, chin lifted slightly, hair pushed back off the neck",
+    variations: [
+      "wider framing that shows the outfit's neckline.",
+      "the model turns her shoulders a little to the side.",
+      "close crop on the pendant or chain as the hero.",
+    ],
+  },
+};
+
+export function proportionLine(type: JewelryType): string {
+  const j = JEWELRY[type];
+  return `The ${type} is worn on the ${j.body}. Keep its exact proportions relative to the ${j.body} as shown in the product photos.`;
+}
+
 export type EarringSize = z.infer<typeof EarringSizeSchema>;
 
 /** An average adult ear is about 60 mm tall; we describe the earring relative to it. */
@@ -41,4 +104,43 @@ export function scaleLine({ lengthMm, widthMm }: EarringSize): string {
   // An adult finger is roughly 18 mm wide.
   const fingers = Math.max(0.5, Math.round((widthMm / 18) * 2) / 2);
   return `The earring is ${lengthMm} mm long and ${widthMm} mm wide: ${reach}, about ${fingers} finger${fingers === 1 ? "" : "s"} wide. Keep this exact size relative to the ear.`;
+}
+
+export const MAX_PIECES = 3;
+
+export const PieceSchema = z.object({
+  type: JewelryTypeSchema,
+  lengthMm: z.number().positive().max(300).optional(),
+  widthMm: z.number().positive().max(200).optional(),
+});
+export type Piece = z.infer<typeof PieceSchema>;
+
+export const PiecesSchema = z.array(PieceSchema).min(1).max(MAX_PIECES);
+
+/** "the earring, the ring and the necklace" */
+export function listPieces(pieces: Pick<Piece, "type">[]): string {
+  const names = pieces.map((p, i) => {
+    const same = pieces.filter((q) => q.type === p.type).length > 1;
+    return same ? `${p.type} ${i + 1}` : p.type;
+  });
+  const all = names.map((n) => `the ${n}`);
+  return all.length < 2 ? all[0] : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+}
+
+/** One scale sentence per piece; earrings use mm, the rest keep photo proportions. */
+export function piecesScale(pieces: Piece[]): string {
+  return pieces
+    .map((p, i) => {
+      const line =
+        p.type === "earring" && p.lengthMm && p.widthMm
+          ? scaleLine({ lengthMm: p.lengthMm, widthMm: p.widthMm })
+          : proportionLine(p.type);
+      return pieces.length > 1 ? `Piece ${i + 1}: ${line}` : line;
+    })
+    .join("\n");
+}
+
+export function bodiesFor(pieces: Pick<Piece, "type">[]): string {
+  const bodies = [...new Set(pieces.map((p) => JEWELRY[p.type].body))];
+  return bodies.length < 2 ? bodies[0] : `${bodies.slice(0, -1).join(", ")} and ${bodies.at(-1)}`;
 }

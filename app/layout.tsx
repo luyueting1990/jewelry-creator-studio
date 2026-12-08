@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Earring Studio",
+  title: "Jewelry Creator Studio",
   description: "AI photo shoots for your earrings, true to size.",
 };
 

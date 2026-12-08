@@ -264,7 +264,7 @@ export function Studio() {
                 {s.url && (
                   <figcaption className="flex justify-between px-4 py-3 text-sm">
                     <span>Shot {i + 1}</span>
-                    <a href={s.url} download={`earring-studio-shot-${i + 1}.png`} className="underline">
+                    <a href={s.url} download={`jewelry-creator-studio-shot-${i + 1}.png`} className="underline">
                       Download
                     </a>
                   </figcaption>

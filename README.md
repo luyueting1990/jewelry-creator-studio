@@ -1,6 +1,6 @@
-# Earring Studio
+# Jewelry Creator Studio
 
-AI photo shoots for earrings, true to size. Add an earring's product photos and its real size in mm, a model (your own photos or an AI model described in words), and a style reference (a post link, screenshot or video). Earring Studio writes a shot brief from the reference and generates 4 on-brand photos that keep the real earring at its real scale.
+AI photo shoots for earrings, true to size. Add an earring's product photos and its real size in mm, a model (your own photos or an AI model described in words), and a style reference (a post link, screenshot or video). Jewelry Creator Studio writes a shot brief from the reference and generates 4 on-brand photos that keep the real earring at its real scale.
 
 ## How it works
 

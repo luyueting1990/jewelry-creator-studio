@@ -106,7 +106,7 @@ export function PiecesEditor({
       )}
       {limit < MEMBER_MAX_PIECES && (
         <p className="text-xs text-stone-500">
-          Free plan: up to {limit} pieces. Membership combines up to {MEMBER_MAX_PIECES} pieces in one shoot.
+          Basic: up to {limit} pieces. Membership combines up to {MEMBER_MAX_PIECES} pieces in one shoot.
         </p>
       )}
       {pieces.length > 3 && (

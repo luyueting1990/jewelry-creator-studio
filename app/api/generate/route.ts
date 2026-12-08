@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   // Until accounts exist (M4), everyone is on the free plan.
   const limit = maxPiecesFor("free");
   if (types.data.length > limit) {
-    return Response.json({ error: `Your plan combines up to ${limit} pieces. Members can combine up to 10.` }, { status: 403 });
+    return Response.json({ error: `Basic combines up to ${limit} pieces. Members can combine up to 10.` }, { status: 403 });
   }
   const pieces = types.data.map((type, i) => ({ type, photos: files(form, `product${i}`) }));
   const modelPhotos = files(form, "model");

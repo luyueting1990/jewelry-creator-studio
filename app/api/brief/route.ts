@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   // Until accounts exist (M4), everyone is on the free plan.
   const limit = maxPiecesFor("free");
   if (pieces.length > limit) {
-    return Response.json({ error: `Your plan combines up to ${limit} pieces. Members can combine up to 10.` }, { status: 403 });
+    return Response.json({ error: `Basic combines up to ${limit} pieces. Members can combine up to 10.` }, { status: 403 });
   }
   if (pieces.some((p) => p.type === "earring" && !(p.lengthMm && p.widthMm))) {
     return Response.json({ error: "Enter each earring's length and width in mm." }, { status: 400 });

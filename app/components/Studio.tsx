@@ -5,6 +5,7 @@ import type { Brief } from "@/lib/brief";
 import { PhotoPicker } from "./PhotoPicker";
 import { ShotCard, type Check, type Shot } from "./ShotCard";
 import { VideoStudio } from "./VideoStudio";
+import { createShoot, saveShot } from "@/lib/library";
 import { PiecesEditor, newPiece, pieceReady, type PieceDraft } from "./PiecesEditor";
 
 
@@ -43,6 +44,8 @@ export function Studio() {
   const [shots, setShots] = useState<Shot[][]>([]); // one list of versions per shot
   const [checks, setChecks] = useState<Record<string, Check | undefined>>({});
   const [reshooting, setReshooting] = useState<number | null>(null);
+  const [shootId, setShootId] = useState<string | null>(null);
+  const [saveNote, setSaveNote] = useState("");
   const [videoShot, setVideoShot] = useState<{ shot: Shot; n: number } | null>(null);
   const [demo, setDemo] = useState(false);
   const [busy, setBusy] = useState<"brief" | "shots" | null>(null);
@@ -133,6 +136,21 @@ export function Studio() {
     );
   }
 
+  /** Saves real shots to the signed-in user's library; does nothing when signed out or in demo mode. */
+  async function persist(list: Shot[], versionOf: (s: Shot) => number, revision?: string, existing?: string | null) {
+    const real = list.filter((s) => s.url && !s.demo);
+    if (!real.length || !brief) return;
+    try {
+      const id = existing ?? (await createShoot({ jewelryType: pieces[0].type, pieceCount: pieces.length, brief, scale }));
+      if (!id) return;
+      setShootId(id);
+      await Promise.all(real.map((s) => saveShot(id, { url: s.url!, slot: s.slot, version: versionOf(s), revision })));
+      setSaveNote("Saved to My shoots.");
+    } catch (e) {
+      setSaveNote(`Not saved: ${e instanceof Error ? e.message : "unknown error"}`);
+    }
+  }
+
   async function generate() {
     if (!brief) return;
     setBusy("shots");
@@ -141,6 +159,8 @@ export function Studio() {
       const list = await postShots(shotForm());
       setShots(list.map((s) => [s]));
       setVideoShot(null);
+      setSaveNote("");
+      void persist(list, () => 1, undefined, null);
       setChecks({});
       void runScaleCheck(list);
     } catch (e) {
@@ -158,7 +178,9 @@ export function Studio() {
       form.set("only", String(slot));
       if (revision.trim()) form.set("revision", revision.trim());
       const [shot] = await postShots(form);
+      const version = (shots[slot]?.length ?? 0) + 1;
       setShots((all) => all.map((versions, i) => (i === slot ? [...versions, shot] : versions)));
+      void persist([shot], () => version, revision.trim() || undefined, shootId);
       void runScaleCheck([shot]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
@@ -401,7 +423,10 @@ export function Studio() {
 
       {shots.length > 0 && (
         <section>
-          <h2 className="text-lg font-semibold">Shots</h2>
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-lg font-semibold">Shots</h2>
+            {saveNote && <span className="text-xs text-stone-500">{saveNote}</span>}
+          </div>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             {shots.map((versions, i) => (
               <ShotCard

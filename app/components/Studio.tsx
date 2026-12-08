@@ -25,6 +25,7 @@ export function Studio() {
   const [consent, setConsent] = useState(false);
   const [modelMode, setModelMode] = useState<"photos" | "ai" | "none">("photos");
   const [modelDescription, setModelDescription] = useState("");
+  const [sceneDescription, setSceneDescription] = useState("");
   const [refFiles, setRefFiles] = useState<File[]>([]);
   const [refLink, setRefLink] = useState("");
   const [storyline, setStoryline] = useState("");
@@ -48,6 +49,7 @@ export function Studio() {
     setShots([]);
     const form = new FormData();
     form.set("noModel", modelMode === "none" ? "1" : "");
+    if (modelMode === "none") form.set("sceneDescription", sceneDescription);
     form.set(
       "pieces",
       JSON.stringify(
@@ -82,7 +84,10 @@ export function Studio() {
     form.set("types", JSON.stringify(pieces.map((p) => p.type)));
     if (modelMode === "photos") model.forEach((f) => form.append("model", f));
     else if (modelMode === "ai") form.set("modelDescription", modelDescription);
-    else form.set("noModel", "1");
+    else {
+      form.set("noModel", "1");
+      form.set("sceneDescription", sceneDescription);
+    }
     form.set("brief", JSON.stringify(brief));
     form.set("scale", scale);
     try {
@@ -126,9 +131,20 @@ export function Studio() {
           ))}
         </div>
         {modelMode === "none" ? (
-          <p className="text-sm text-stone-600">
-            Jewelry only: still life, flat lay, on a stand or a styled surface. No person in the shot.
-          </p>
+          <label className="block text-sm font-medium">
+            Describe the setting <span className="font-normal text-stone-500">(optional)</span>
+            <textarea
+              value={sceneDescription}
+              onChange={(e) => setSceneDescription(e.target.value)}
+              rows={3}
+              maxLength={500}
+              placeholder="e.g. on a vintage mirror tray with pearls and dried roses, soft morning light"
+              className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal outline-none focus:border-stone-900"
+            />
+            <span className="mt-1 block text-xs font-normal text-stone-500">
+              Jewelry only: still life, flat lay, on a stand or a styled surface. No person in the shot.
+            </span>
+          </label>
         ) : modelMode === "photos" ? (
           <>
             <PhotoPicker label="Model photos" hint="2–3 clear photos of the face, one in profile if possible." max={3} files={model} onChange={setModel} />

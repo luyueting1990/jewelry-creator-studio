@@ -76,17 +76,19 @@ export async function POST(request: Request) {
   }
 
   const noModel = form.get("noModel") === "1";
+  const scene = noModel ? String(form.get("sceneDescription") ?? "").trim().slice(0, 500) : "";
   const scale = noModel
     ? "Keep every piece's exact proportions as shown in its product photos."
     : piecesScale(pieces);
 
   if (!hasGeminiKey()) {
-    const base = demoBrief(pieces, noModel);
+    const base = scene ? { ...demoBrief(pieces, noModel), background: scene } : demoBrief(pieces, noModel);
     const brief = storyline ? { ...base, camera: `Follows the storyline: ${storyline}` } : base;
     return Response.json({ brief, scale, demo: true });
   }
 
   const parts: Part[] = [{ text: instructions(pieces, noModel) }];
+  if (scene) parts.push({ text: `The user described the setting they want; follow it for background, props and arrangement: ${scene}` });
   if (hasFile) parts.push(await fileToPart(reference));
   if (link) parts.push({ text: `Style reference link (use its caption and context if you cannot open it): ${link}` });
   if (storyline) {

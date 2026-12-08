@@ -45,6 +45,7 @@ export async function POST(request: Request) {
   const scale = String(form.get("scale") ?? "");
   const modelDescription = String(form.get("modelDescription") ?? "").trim().slice(0, 500);
   const noModel = form.get("noModel") === "1";
+  const scene = noModel ? String(form.get("sceneDescription") ?? "").trim().slice(0, 500) : "";
 
   if (pieces.some((p) => p.photos.length < 1 || p.photos.length > MAX_PHOTOS_PER_PIECE)) {
     return Response.json({ error: "Add 1 to 4 photos for each piece." }, { status: 400 });
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
 Each piece's images follow its label below: reproduce every piece exactly (shape, color, material, details). Do not redesign or merge them.
 ${
     noModel
-      ? "No people, hands or body parts: show only the jewelry and its setting."
+      ? `No people, hands or body parts: show only the jewelry and its setting.${scene ? ` Setting: ${scene}.` : ""}`
       : modelPhotos.length
         ? `The images labeled MODEL show the person: keep her face and features recognizable.`
         : `The MODEL is an AI-generated person, not a real individual: ${modelDescription}.`

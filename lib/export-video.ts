@@ -4,7 +4,7 @@ import type { FFmpeg } from "@ffmpeg/ffmpeg";
 
 /**
  * Final export runs in the browser with ffmpeg.wasm: no file-size limits on the server and no cost.
- * Output: MP4 (H.264 + AAC), 30 fps, exactly 5 seconds, vertical 9:16 at 2K or 4K, music trimmed and faded out.
+ * Output: MP4 (H.264 + AAC), 30 fps, exactly 5 or 8 seconds, vertical 9:16 at 2K or 4K, music trimmed and faded out.
  */
 
 export type Resolution = "2k" | "4k";
@@ -35,12 +35,13 @@ async function ffmpeg(): Promise<FFmpeg> {
 
 export async function exportVideo(
   videoUrl: string,
-  opts: { resolution: Resolution; music?: File | null; musicStart?: number; onProgress?: (p: number) => void },
+  opts: { resolution: Resolution; seconds?: number; music?: File | null; musicStart?: number; onProgress?: (p: number) => void },
 ): Promise<Blob> {
   const ff = await ffmpeg();
   const { fetchFile } = await import("@ffmpeg/util");
   const onProgress = ({ progress }: { progress: number }) => opts.onProgress?.(Math.min(1, Math.max(0, progress)));
   ff.on("progress", onProgress);
+  const secs = opts.seconds === 8 ? 8 : 5;
   try {
     await ff.writeFile("in.mp4", await fetchFile(videoUrl));
     const scale = `scale=${SIZE[opts.resolution]}:force_original_aspect_ratio=increase:flags=lanczos,crop=${SIZE[opts.resolution]},fps=30`;
@@ -48,11 +49,11 @@ export async function exportVideo(
     if (opts.music) {
       await ff.writeFile("music", await fetchFile(opts.music));
       args.push("-ss", String(opts.musicStart ?? 0), "-i", "music");
-      args.push("-map", "0:v:0", "-map", "1:a:0", "-af", "afade=t=out:st=4.2:d=0.8", "-c:a", "aac", "-b:a", "192k");
+      args.push("-map", "0:v:0", "-map", "1:a:0", "-af", `afade=t=out:st=${secs - 0.8}:d=0.8`, "-c:a", "aac", "-b:a", "192k");
     } else {
       args.push("-an");
     }
-    args.push("-vf", scale, "-t", "5", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "out.mp4");
+    args.push("-vf", scale, "-t", String(secs), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "out.mp4");
     const code = await ff.exec(args);
     if (code !== 0) throw new Error("Export failed");
     const data = await ff.readFile("out.mp4");

@@ -43,6 +43,7 @@ export async function POST(request: Request) {
   const scene = String(form.get("sceneDescription") ?? "").trim().slice(0, 500);
   const storyline = String(form.get("storyline") ?? "").trim().slice(0, 1000);
   const revision = String(form.get("revision") ?? "").trim().slice(0, 300);
+  const secs = form.get("seconds") === "8" ? 8 : 5;
   const picked = MOTIONS.find((m) => m.id === form.get("motion") && m.id !== "ref");
 
   // Keep the request small: the first two photos of each piece, then model and outfit.
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
   input.push({
     type: "text",
     text: [
-      `A creative, photorealistic 5-second vertical jewelry video of ${noModel ? `${wearing}, with no person in the shot${scene ? `. Setting: ${scene}` : ""}` : `a model wearing ${wearing}`}.`,
+      `A creative, photorealistic ${secs}-second vertical jewelry video of ${noModel ? `${wearing}, with no person in the shot${scene ? `. Setting: ${scene}` : ""}` : `a model wearing ${wearing}`}.`,
       !noModel && !files(form, "model").length && modelDescription ? `The model is an AI-generated person: ${modelDescription}.` : "",
       "Each PIECE image shows the real jewelry: reproduce every piece exactly (shape, color, material, size, details) and keep it identical in every frame. The ONLY jewelry in the video is the PIECE jewelry.",
       files(form, "outfit").length ? (noModel ? "Style the OUTFIT items into the scene as props." : "The model wears the OUTFIT clothes and shoes.") : "",

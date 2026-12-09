@@ -19,6 +19,7 @@ const Body = z.object({
   motion: z.string().max(20).optional(),
   pass: z.string().max(100).optional(),
   angle: z.string().max(20).optional(),
+  seconds: z.union([z.literal(5), z.literal(8)]).optional(),
   move: z.string().max(20).optional(),
 });
 
@@ -41,13 +42,14 @@ export async function POST(request: Request) {
   const pass = uid ? framePass(uid, imageHash) : undefined;
 
   const { brief, storyline, revision } = body.data;
+  const secs = body.data.seconds ?? 5;
   const picked = MOTIONS.find((m) => m.id === body.data.motion && m.id !== "ref");
   const fromRef = brief.camera && brief.camera !== "static" ? `Copy the reference's camera movement, action and pacing: ${brief.camera}.` : "";
   const motion = picked ?? (fromRef ? { prompt: fromRef } : undefined);
   const prompt = [
     motion
-      ? `A creative 5-second jewelry video made from this photo. Motion: ${motion.prompt}`
-      : `A 5-second jewelry video made from this photo. Camera and pacing: ${brief.camera === "static" ? "slow, gentle push-in" : brief.camera}.`,
+      ? `A creative ${secs}-second jewelry video made from this photo. Motion: ${motion.prompt}`
+      : `A ${secs}-second jewelry video made from this photo. Camera and pacing: ${brief.camera === "static" ? "slow, gentle push-in" : brief.camera}.`,
     cameraLine(body.data.angle, body.data.move),
     storyline ? `What happens: ${storyline}.` : "",
     `Lighting: ${brief.lighting}. Mood: ${brief.mood}.`,
@@ -58,7 +60,7 @@ export async function POST(request: Request) {
     .join(" ");
 
   try {
-    const id = hasFalKey() ? await submitVideo(body.data.image, prompt) : `g-${await makeGeminiVideo(body.data.image, prompt)}`;
+    const id = hasFalKey() ? await submitVideo(body.data.image, prompt, secs) : `g-${await makeGeminiVideo(body.data.image, prompt)}`;
     return Response.json({ id, demo: false, pass });
   } catch (err) {
     if (charged) await refundCredits(1, "video failed");

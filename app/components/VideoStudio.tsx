@@ -34,6 +34,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
   const [pass, setPass] = useState(paidPass ?? "");
   const [help, setHelp] = useState<string | null>(null);
   const [angle, setAngle] = useState("auto");
+  const [seconds, setSeconds] = useState<5 | 8>(8);
   const [move, setMove] = useState("auto");
   const [revision, setRevision] = useState("");
   const [resolution, setResolution] = useState<Resolution>("2k");
@@ -80,6 +81,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
         form.set("storyline", storyline);
         form.set("motion", motion);
         form.set("angle", angle);
+        form.set("seconds", String(seconds));
         form.set("move", move);
         if (rev) form.set("revision", rev);
         if (pass) form.set("pass", pass);
@@ -88,7 +90,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
         res = await fetch("/api/video", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ image: shot?.url ?? "data:image/png;base64,", brief, storyline: storyline || undefined, revision: rev || undefined, motion, angle, move, pass: pass || undefined }),
+          body: JSON.stringify({ image: shot?.url ?? "data:image/png;base64,", brief, storyline: storyline || undefined, revision: rev || undefined, motion, angle, move, seconds, pass: pass || undefined }),
         });
       }
       const json = await res.json();
@@ -141,6 +143,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
     try {
       const blob = await exportVideo(current.url, {
         resolution,
+        seconds,
         music: musicMode === "none" ? null : track[0] ?? null,
         musicStart,
         onProgress: (p) => setExporting(Math.round(p * 100)),
@@ -161,7 +164,24 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
         <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black font-sans text-sm font-black text-white">▶</span>
         {shot ? `Video from shot ${shot.n}` : "Your video"}
       </h2>
-      <p className="mt-2 text-sm text-stone-600">5 seconds, MP4, 30 fps. Versions preview here; export the one you like in 2K or 4K.</p>
+      <p className="mt-2 text-sm text-stone-600">Vertical 9:16 MP4 for Reels, 30 fps. Versions preview here; save the one you like.</p>
+      <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+        <span className="font-medium">Length</span>
+        <div className="grid grid-cols-2 rounded-full border border-stone-300 p-1 text-xs" role="tablist">
+          {([5, 8] as const).map((n) => (
+            <button
+              key={n}
+              type="button"
+              role="tab"
+              aria-selected={seconds === n}
+              onClick={() => setSeconds(n)}
+              className={`rounded-full px-4 py-1 ${seconds === n ? "bg-black text-white" : "text-stone-600"}`}
+            >
+              {n} sec
+            </button>
+          ))}
+        </div>
+      </div>
 
       <ChipRow title="Motion style" items={MOTIONS} value={motion} onChange={setMotion} help={help} setHelp={setHelp} />
       <ChipRow title="Camera angle" items={ANGLES} value={angle} onChange={setAngle} help={help} setHelp={setHelp} />
@@ -244,7 +264,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
                 <p className="font-medium">Music</p>
                 <PhotoPicker
                   label={musicMode === "recommend" ? "Add the track you picked (optional)" : "Your track"}
-                  hint="The music is trimmed to 5 seconds and fades out at the end."
+                  hint={`The music is trimmed to ${seconds} seconds and fades out at the end.`}
                   max={1}
                   accept="audio/*"
                   files={track}

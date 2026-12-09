@@ -101,20 +101,17 @@ export default function TrendsPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-10 px-4 py-8 sm:px-6">
+    <main className="mx-auto w-full max-w-3xl space-y-8 px-4 py-6 sm:px-6">
       <div>
         <Link href="/" className="text-sm underline">
           ← Back to the studio
         </Link>
-        <h1 className="mt-4 font-display text-3xl font-bold">Trends</h1>
+        <h1 className="mt-3 font-display text-3xl font-bold">Trends</h1>
         <p className="mt-2 text-sm text-stone-600">
           Ready-made Reel ideas. Tap <span className="font-medium">Make my version</span> and the Creative director films it with your
           jewelry.
         </p>
-      </div>
-
-      <section>
-        <h2 className="text-lg font-semibold">✨ This week&apos;s trends</h2>
+        <h2 className="mt-5 text-lg font-semibold">✨ This week&apos;s trends</h2>
         <p className="text-xs text-stone-500">Picked by AI from what&apos;s trending on Reels and TikTok right now. Refreshed twice a day.</p>
         {weekly === null && <p className="mt-4 text-sm text-stone-500">Finding this week&apos;s trends… (about 20 seconds)</p>}
         {weeklyError && <p className="mt-4 text-sm text-stone-600">{weeklyError}</p>}
@@ -136,7 +133,7 @@ export default function TrendsPage() {
             ))}
           </p>
         )}
-      </section>
+      </div>
 
       <section>
         <h2 className="text-lg font-semibold">My trend library</h2>

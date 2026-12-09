@@ -16,7 +16,7 @@ export async function directVideo(opts: {
   storyline?: string;
   revision?: string;
   photos?: Part[];
-}): Promise<{ concept: string; script: string }> {
+}): Promise<{ concept: string; script: string; shots: { prompt: string; seconds: number }[] }> {
   // With no storyline from the user, ride one of this week's trends so the video feels current.
   let trendLine = "";
   const hasReference = Boolean(opts.brief.camera && opts.brief.camera !== "static");
@@ -35,8 +35,12 @@ Look and feel to keep: lighting ${opts.brief.lighting}; background ${opts.brief.
 Rules: 3 or 4 shots with hard cuts, timed to fill exactly ${opts.seconds} seconds. Every shot has a different camera angle and a different, specific action, and at least one shot is surprising. The jewelry is the hero in every shot and must stay exactly as in the photos; never add other jewelry. No text on screen.
 Ideas you may use, remix or ignore:
 ${ideas}
-Return JSON {"concept": "one short catchy sentence naming the idea", "script": "Shot 1 (0-2s): ... Cut to Shot 2 (2-4s): ... (each shot: camera angle and lens, camera move, exact action, light)"}`,
+Return JSON {"concept": "one short catchy sentence naming the idea", "script": "Shot 1 (0-2s): ... Cut to Shot 2 (2-4s): ... (each shot: camera angle and lens, camera move, exact action, light)", "shots": [{"prompt": "the same shot as a standalone cinematographer brief: angle and lens, camera move, action, light; call the jewelry 'the jewelry'", "seconds": 2}]} where the shots' seconds add up to exactly ${opts.seconds}.`,
     },
-  ])) as { concept?: string; script?: string };
-  return { concept: String(json.concept ?? "").slice(0, 200), script: String(json.script ?? "").slice(0, 1500) };
+  ])) as { concept?: string; script?: string; shots?: { prompt?: string; seconds?: number }[] };
+  const shots = (json.shots ?? [])
+    .map((x) => ({ prompt: String(x.prompt ?? "").slice(0, 500), seconds: Math.max(1, Math.round(Number(x.seconds) || 2)) }))
+    .filter((x) => x.prompt)
+    .slice(0, 4);
+  return { concept: String(json.concept ?? "").slice(0, 200), script: String(json.script ?? "").slice(0, 1500), shots };
 }

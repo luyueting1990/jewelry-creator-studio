@@ -43,3 +43,32 @@ export async function videoStatus(id: string): Promise<VideoStatus> {
   const url = result?.video?.url;
   return url ? { status: "done", url } : { status: "failed", error: result?.error ?? "No video returned" };
 }
+
+/** Kling 3.0 Omni: video straight from reference images (the jewelry as an element), with real multi-shot cuts. */
+export const REFERENCE_MODEL = process.env.FAL_REFERENCE_MODEL ?? "fal-ai/kling-video/o3/standard/reference-to-video";
+
+export async function submitReferenceVideo(opts: {
+  prompt: string;
+  elements: { frontal: string; refs: string[] }[]; // data URLs
+  images?: string[]; // style or model references (data URLs)
+  shots?: { prompt: string; seconds: number }[];
+  seconds: number;
+}): Promise<string> {
+  const body: Record<string, unknown> = {
+    prompt: opts.prompt,
+    elements: opts.elements.map((e) => ({ frontal_image_url: e.frontal, reference_image_urls: e.refs })),
+    duration: String(opts.seconds),
+    aspect_ratio: "9:16",
+  };
+  if (opts.images?.length) body.image_urls = opts.images;
+  if (opts.shots && opts.shots.length > 1) {
+    // Make the shots add up to the clip length.
+    const total = opts.shots.reduce((n, x) => n + x.seconds, 0);
+    body.multi_prompt = opts.shots.map((x, i) => ({
+      prompt: x.prompt,
+      duration: String(i === opts.shots!.length - 1 ? Math.max(1, opts.seconds - opts.shots!.slice(0, -1).reduce((n, y) => n + Math.max(1, Math.round((y.seconds * opts.seconds) / total)), 0)) : Math.max(1, Math.round((x.seconds * opts.seconds) / total))),
+    }));
+  }
+  const json = await fal(REFERENCE_MODEL, { method: "POST", body: JSON.stringify(body) });
+  return json.request_id as string;
+}

@@ -183,10 +183,20 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
         </div>
       </div>
 
-      <ChipRow title="Motion style" items={MOTIONS} value={motion} onChange={setMotion} help={help} setHelp={setHelp} />
-      <ChipRow title="Camera angle" items={ANGLES} value={angle} onChange={setAngle} help={help} setHelp={setHelp} />
-      <ChipRow title="Camera move" items={MOVES} value={move} onChange={setMove} help={help} setHelp={setHelp} />
-      {versions.length > 0 && <p className="mt-2 text-xs text-stone-500">Change any choice, then Regenerate to try it.</p>}
+      <p className="mt-3 text-sm text-stone-700">
+        {motion === "ref"
+          ? "✨ The AI copies your reference: its moves, cuts and pacing, with your jewelry."
+          : motion === "director"
+            ? "✨ The AI directs a mini movie for you: 3 or 4 creative shots with quick cuts."
+            : `Style: ${MOTIONS.find((m) => m.id === motion)?.label}`}
+      </p>
+      <details className="mt-2 text-sm">
+        <summary className="cursor-pointer text-xs text-stone-500 underline">Advanced: choose the style and camera yourself</summary>
+        <ChipRow title="Motion style" items={MOTIONS} value={motion} onChange={setMotion} help={help} setHelp={setHelp} />
+        <ChipRow title="Camera angle" items={ANGLES} value={angle} onChange={setAngle} help={help} setHelp={setHelp} />
+        <ChipRow title="Camera move" items={MOVES} value={move} onChange={setMove} help={help} setHelp={setHelp} />
+      </details>
+      {versions.length > 0 && <p className="mt-2 text-xs text-stone-500">Regenerate for a new idea.</p>}
 
       {versions.length === 0 ? (
         <button
@@ -195,7 +205,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
           disabled={making}
           className="mt-5 rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-60"
         >
-          {making ? "Filming… about 1–2 minutes, keep this page open" : "Make the video"}
+          {making ? "Filming… about 2 minutes, keep this page open" : "Make my mini movie"}
         </button>
       ) : (
         <div className="mt-5 grid gap-6 sm:grid-cols-[minmax(0,240px)_1fr]">

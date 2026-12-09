@@ -3,6 +3,7 @@ import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
 import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor } from "@/lib/brief";
 import { describePiece, hasGeminiKey, type Part } from "@/lib/gemini";
 import { makeGeminiVideoFrom, type VideoInput } from "@/lib/gemini-video";
+import { hasFalKey, submitReferenceVideo } from "@/lib/fal";
 import { MOTIONS, cameraLine } from "@/lib/motion";
 import { directVideo } from "@/lib/director";
 import { checkShootPass, shootPass } from "@/lib/pass";
@@ -59,11 +60,14 @@ export async function POST(request: Request) {
     count += room.length;
   };
   const blueprints: string[] = [];
+  const elementUrls: { frontal: string; refs: string[] }[] = [];
+  const toUrl = (p: Part) => ("inline_data" in p ? `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` : "");
   for (const [i, type] of types.data.entries()) {
     const photos = files(form, `product${i}`).slice(0, 2);
     const parts: Part[] = await Promise.all(
       photos.map(async (f) => ({ inline_data: { mime_type: f.type, data: Buffer.from(await f.arrayBuffer()).toString("base64") } })),
     );
+    if (parts.length) elementUrls.push({ frontal: toUrl(parts[0]), refs: parts.slice(1).map(toUrl) });
     const d = await describePiece(mismatched.has(i) ? "mismatched earring pair" : type, parts).catch(() => "");
     if (d) blueprints.push(`PIECE ${i + 1} exact design (follow to the letter in every frame): ${d}`);
     if (!photos.length) return Response.json({ error: "Add photos for each piece." }, { status: 400 });
@@ -124,6 +128,22 @@ export async function POST(request: Request) {
     if (refused) return refused;
   }
   try {
+    if (hasFalKey() && elementUrls.length) {
+      const finalText = (input[input.length - 1] as { text: string }).text;
+      const modelImages = noModel ? [] : files(form, "model").slice(0, 1);
+      const images = await Promise.all(
+        modelImages.map(async (f) => `data:${f.type};base64,${Buffer.from(await f.arrayBuffer()).toString("base64")}`),
+      );
+      const tags = elementUrls.map((_, i) => `@Element${i + 1}`).join(" and ");
+      const falId = await submitReferenceVideo({
+        prompt: `The jewelry is ${tags}: keep it exactly as in its reference images in every shot.${images.length ? " The model looks like @Image1." : ""} ${finalText}`.slice(0, 2500),
+        elements: elementUrls.slice(0, 4),
+        images,
+        shots: plan?.shots.map((x) => ({ ...x, prompt: `${x.prompt.replace(/the jewelry/gi, tags)}` })),
+        seconds: secs,
+      });
+      return Response.json({ id: falId, demo: false, concept: plan?.concept, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
+    }
     const id = `g-${await makeGeminiVideoFrom(input)}`;
     return Response.json({ id, demo: false, concept: plan?.concept, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
   } catch (err) {

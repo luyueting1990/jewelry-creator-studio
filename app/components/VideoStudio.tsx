@@ -5,6 +5,7 @@ import type { Brief } from "@/lib/brief";
 import { exportVideo, type Resolution } from "@/lib/export-video";
 import { PhotoPicker } from "./PhotoPicker";
 import { INCLUDED_REGENERATIONS } from "./ShotCard";
+import { MOTIONS } from "@/lib/motion";
 
 type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string };
 
@@ -22,6 +23,7 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Pr
   const [versions, setVersions] = useState<Version[]>([]);
   const [view, setView] = useState(0);
   const [making, setMaking] = useState(false);
+  const [motion, setMotion] = useState<string>("push");
   const [revision, setRevision] = useState("");
   const [resolution, setResolution] = useState<Resolution>("2k");
   const [track, setTrack] = useState<File[]>(musicFile ? [musicFile] : []);
@@ -62,7 +64,7 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Pr
       const res = await fetch("/api/video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: shot.url ?? "data:image/png;base64,", brief, storyline: storyline || undefined, revision: rev || undefined }),
+        body: JSON.stringify({ image: shot.url ?? "data:image/png;base64,", brief, storyline: storyline || undefined, revision: rev || undefined, motion, again: versions.length > 0 }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
@@ -107,6 +109,24 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Pr
         Video from shot {shot.n}
       </h2>
       <p className="mt-2 text-sm text-stone-600">5 seconds, MP4, 30 fps. Versions preview here; export the one you like in 2K or 4K.</p>
+
+      <div className="mt-4">
+        <p className="text-sm font-medium">Motion style</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {MOTIONS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setMotion(m.id)}
+              aria-pressed={motion === m.id}
+              className={`rounded-full border px-3 py-1.5 text-xs ${motion === m.id ? "border-black bg-black text-white" : "border-stone-300 hover:border-black"}`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        {versions.length > 0 && <p className="mt-1 text-xs text-stone-500">Pick a new style, then Regenerate to try it.</p>}
+      </div>
 
       {versions.length === 0 ? (
         <button

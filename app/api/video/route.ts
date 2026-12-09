@@ -4,6 +4,7 @@ import { BriefSchema } from "@/lib/brief";
 import { hasFalKey, submitVideo } from "@/lib/fal";
 import { makeGeminiVideo } from "@/lib/gemini-video";
 import { hasGeminiKey } from "@/lib/gemini";
+import { MOTIONS } from "@/lib/motion";
 import { z } from "zod";
 
 // Gemini video is made inside this request, so allow up to 5 minutes.
@@ -14,6 +15,8 @@ const Body = z.object({
   brief: BriefSchema,
   storyline: z.string().max(1000).optional(),
   revision: z.string().max(300).optional(),
+  motion: z.string().max(20).optional(),
+  again: z.boolean().optional(),
 });
 
 /** POST { image, brief, storyline?, revision? } → { id } of a 5-second video job. */
@@ -25,15 +28,18 @@ export async function POST(request: Request) {
   if (!hasFalKey() && !hasGeminiKey()) return Response.json({ id: `demo-${Date.now()}`, demo: true });
 
   // The first video from a shot costs 1 credit; revisions are included (3, limited in the app).
-  const charged = !body.data.revision;
+  const charged = !body.data.revision && !body.data.again;
   if (charged) {
     const refused = await chargeCredits(1, "video");
     if (refused) return refused;
   }
 
   const { brief, storyline, revision } = body.data;
+  const motion = MOTIONS.find((m) => m.id === body.data.motion);
   const prompt = [
-    `A 5-second jewelry video made from this photo. Camera and pacing: ${brief.camera === "static" ? "slow, gentle push-in" : brief.camera}.`,
+    motion
+      ? `A creative 5-second jewelry video made from this photo. Motion: ${motion.prompt}`
+      : `A 5-second jewelry video made from this photo. Camera and pacing: ${brief.camera === "static" ? "slow, gentle push-in" : brief.camera}.`,
     storyline ? `What happens: ${storyline}.` : "",
     `Lighting: ${brief.lighting}. Mood: ${brief.mood}.`,
     "Keep every piece of jewelry exactly as in the photo: same shape, color, size and details. Natural, elegant motion; the jewelry catches the light.",

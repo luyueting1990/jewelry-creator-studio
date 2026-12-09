@@ -43,8 +43,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <span>Results are AI-generated. Check them before you post.</span>
           <Link href="/terms" className="underline">Terms</Link>
           <Link href="/privacy" className="underline">Privacy</Link>
+          <Feedback />
         </footer>
-        <Feedback />
         <AuthHashHandler />
       </body>
     </html>

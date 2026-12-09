@@ -113,7 +113,7 @@ export function PiecesEditor({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Jewelry type">
+      <div className="grid grid-cols-4 gap-2 sm:flex sm:flex-wrap" role="radiogroup" aria-label="Jewelry type">
         {TYPES.map((t) => (
           <button
             key={t}
@@ -121,7 +121,7 @@ export function PiecesEditor({
             role="radio"
             aria-checked={type === t}
             onClick={() => onChange(pieces.map((p) => ({ ...p, type: t })))}
-            className={`rounded-full border px-4 py-1.5 text-sm ${
+            className={`rounded-full border px-2 py-1.5 text-center text-sm sm:px-4 ${
               type === t ? `${CHIP[t]} font-semibold` : "border-stone-300 hover:border-stone-500"
             }`}
           >

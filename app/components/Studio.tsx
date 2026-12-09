@@ -210,11 +210,11 @@ export function Studio() {
       </Section>
 
       <Section n={2} title="The model (optional)">
-        <div className="inline-flex rounded-full border border-stone-300 p-1 text-sm" role="tablist">
+        <div className="grid w-full grid-cols-3 rounded-full border border-stone-300 p-1 text-sm sm:inline-grid sm:w-auto" role="tablist">
           {(
             [
-              ["photos", "Use model photos"],
-              ["ai", "Describe an AI model"],
+              ["photos", "My photos"],
+              ["ai", "AI model"],
               ["none", "No model"],
             ] as const
           ).map(([mode, label]) => (
@@ -224,7 +224,7 @@ export function Studio() {
               role="tab"
               aria-selected={modelMode === mode}
               onClick={() => setModelMode(mode)}
-              className={`rounded-full px-4 py-1.5 transition ${modelMode === mode ? "bg-stone-900 text-white" : "text-stone-600"}`}
+              className={`whitespace-nowrap rounded-full px-3 py-1.5 text-center transition sm:px-4 ${modelMode === mode ? "bg-stone-900 text-white" : "text-stone-600"}`}
             >
               {label}
             </button>
@@ -304,11 +304,11 @@ export function Studio() {
       </Section>
 
       <Section n={4} title="Music (optional, for videos only)">
-        <div className="inline-flex rounded-full border border-stone-300 p-1 text-sm" role="tablist">
+        <div className="grid w-full grid-cols-3 rounded-full border border-stone-300 p-1 text-sm sm:inline-grid sm:w-auto" role="tablist">
           {(
             [
-              ["recommend", "Recommend for me"],
-              ["upload", "Upload my own"],
+              ["recommend", "Recommend"],
+              ["upload", "My track"],
               ["none", "No music"],
             ] as const
           ).map(([mode, label]) => (
@@ -318,7 +318,7 @@ export function Studio() {
               role="tab"
               aria-selected={musicMode === mode}
               onClick={() => setMusicMode(mode)}
-              className={`rounded-full px-4 py-1.5 transition ${musicMode === mode ? "bg-stone-900 text-white" : "text-stone-600"}`}
+              className={`whitespace-nowrap rounded-full px-3 py-1.5 text-center transition sm:px-4 ${musicMode === mode ? "bg-stone-900 text-white" : "text-stone-600"}`}
             >
               {label}
             </button>
@@ -417,12 +417,12 @@ export function Studio() {
           </dl>
           <div className="mt-6 flex flex-wrap items-center gap-3 text-sm">
             <span className="font-medium">Photo size</span>
-            <div className="inline-flex rounded-full border border-stone-300 p-1 text-xs" role="tablist">
+            <div className="grid w-full grid-cols-3 rounded-full border border-stone-300 p-1 text-xs sm:inline-grid sm:w-auto" role="tablist">
               {(
                 [
-                  ["4:5", "4:5 Feed post"],
+                  ["4:5", "4:5 Feed"],
                   ["1:1", "1:1 Square"],
-                  ["9:16", "9:16 Story / Reel"],
+                  ["9:16", "9:16 Reel"],
                 ] as const
               ).map(([value, label]) => (
                 <button
@@ -431,7 +431,7 @@ export function Studio() {
                   role="tab"
                   aria-selected={aspect === value}
                   onClick={() => setAspect(value)}
-                  className={`rounded-full px-3 py-1 ${aspect === value ? "bg-black text-white" : "text-stone-600"}`}
+                  className={`whitespace-nowrap rounded-full px-2 py-1 text-center sm:px-3 ${aspect === value ? "bg-black text-white" : "text-stone-600"}`}
                 >
                   {label}
                 </button>

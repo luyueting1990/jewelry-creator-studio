@@ -38,7 +38,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col bg-white text-black">
         <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
-          <Link href="/" className="font-display text-sm font-black uppercase tracking-[0.25em]">
+          <Link href="/" className="min-w-0 truncate font-display text-xs font-black uppercase tracking-[0.15em] sm:text-sm sm:tracking-[0.25em]">
             Jewelry Creator Studio
           </Link>
           <AccountMenu />

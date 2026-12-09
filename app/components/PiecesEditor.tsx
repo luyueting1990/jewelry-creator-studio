@@ -28,17 +28,56 @@ async function onWhite(dataUri: string, name: string): Promise<File> {
   const pctx = probe.getContext("2d")!;
   pctx.drawImage(img, 0, 0);
   const { data } = pctx.getImageData(0, 0, img.width, img.height);
-  let x0 = img.width, y0 = img.height, x1 = 0, y1 = 0;
-  for (let y = 0; y < img.height; y++) {
-    for (let x = 0; x < img.width; x++) {
-      if (data[(y * img.width + x) * 4 + 3] > 24) {
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-        if (y < y0) y0 = y;
-        if (y > y1) y1 = y;
+  // Keep the biggest piece only: a cutout can include bits of a second earring or a strand of hair.
+  const step = Math.max(1, Math.ceil(Math.max(img.width, img.height) / 400));
+  const gw = Math.ceil(img.width / step);
+  const gh = Math.ceil(img.height / step);
+  const grid = new Uint8Array(gw * gh);
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      let on = 0;
+      for (let y = gy * step; y < Math.min(img.height, (gy + 1) * step) && !on; y++) {
+        for (let x = gx * step; x < Math.min(img.width, (gx + 1) * step); x++) {
+          if (data[(y * img.width + x) * 4 + 3] > 24) {
+            on = 1;
+            break;
+          }
+        }
       }
+      grid[gy * gw + gx] = on;
     }
   }
+  const seen = new Uint8Array(gw * gh);
+  let best = { n: 0, x0: 0, y0: 0, x1: gw - 1, y1: gh - 1 };
+  for (let start = 0; start < grid.length; start++) {
+    if (!grid[start] || seen[start]) continue;
+    const queue = [start];
+    seen[start] = 1;
+    let n = 0, bx0 = gw, by0 = gh, bx1 = 0, by1 = 0;
+    while (queue.length) {
+      const c = queue.pop()!;
+      const cx = c % gw, cy = (c - cx) / gw;
+      n++;
+      if (cx < bx0) bx0 = cx;
+      if (cx > bx1) bx1 = cx;
+      if (cy < by0) by0 = cy;
+      if (cy > by1) by1 = cy;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+          const k = ny * gw + nx;
+          if (grid[k] && !seen[k]) {
+            seen[k] = 1;
+            queue.push(k);
+          }
+        }
+      }
+    }
+    if (n > best.n) best = { n, x0: bx0, y0: by0, x1: bx1, y1: by1 };
+  }
+  let x0 = best.x0 * step, y0 = best.y0 * step;
+  let x1 = Math.min(img.width - 1, (best.x1 + 1) * step - 1), y1 = Math.min(img.height - 1, (best.y1 + 1) * step - 1);
   if (x1 <= x0 || y1 <= y0) {
     x0 = 0;
     y0 = 0;

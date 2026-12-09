@@ -68,12 +68,7 @@ export async function POST(request: Request) {
   const link = String(form.get("referenceLink") ?? "").trim();
   const storyline = String(form.get("storyline") ?? "").trim().slice(0, 1000);
   const hasFile = reference instanceof File && reference.size > 0;
-  if (!hasFile && !link && !storyline) {
-    return Response.json(
-      { error: "Add a style reference (a link, an image or a video) or write a storyline." },
-      { status: 400 },
-    );
-  }
+  const noReference = !hasFile && !link && !storyline;
   if (hasFile && reference.size > MAX_REFERENCE_BYTES) {
     return Response.json({ error: "The reference file must be 20 MB or smaller." }, { status: 413 });
   }
@@ -104,6 +99,11 @@ export async function POST(request: Request) {
       linkNote = "Couldn't open that link (the app hides it). For the video to follow your example, upload the video or a screenshot instead.";
       if (found.text) parts.push({ text: `Style reference caption from the user's link: ${found.text}` });
     }
+  }
+  if (noReference) {
+    parts.push({
+      text: "The user gave no style reference: invent a fresh, on-trend, scroll-stopping editorial look for this jewelry yourself (bold but flattering light, a setting and palette that make the pieces pop), as a top fashion art director would.",
+    });
   }
   if (storyline) {
     parts.push({

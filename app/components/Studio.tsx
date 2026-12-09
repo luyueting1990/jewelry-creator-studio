@@ -84,7 +84,6 @@ export function Studio() {
     pieces.every(pieceReady) &&
     (modelMode === "none" ||
       (modelMode === "photos" ? model.length > 0 && consent : modelDescription.trim().length > 10)) &&
-    (refFiles.length > 0 || refLink.trim() || storyline.trim().length > 10) &&
     (musicMode !== "upload" || (musicFiles.length > 0 && musicRights));
 
   async function createBrief() {
@@ -341,7 +340,7 @@ export function Studio() {
         )}
       </Section>
 
-      <Section n={3} title="Style and story">
+      <Section n={3} title="Style and story (optional)">
         <label className="block text-sm font-medium">
           Post link
           <input

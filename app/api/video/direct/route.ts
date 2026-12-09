@@ -61,6 +61,7 @@ export async function POST(request: Request) {
   };
   const blueprints: string[] = [];
   const elementUrls: { frontal: string; refs: string[] }[] = [];
+  const elementTypes: string[] = [];
   const toUrl = (p: Part) => ("inline_data" in p ? `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` : "");
   for (const [i, type] of types.data.entries()) {
     const all = files(form, `product${i}`);
@@ -70,7 +71,10 @@ export async function POST(request: Request) {
     const parts: Part[] = await Promise.all(
       photos.map(async (f) => ({ inline_data: { mime_type: f.type, data: Buffer.from(await f.arrayBuffer()).toString("base64") } })),
     );
-    if (parts.length) elementUrls.push({ frontal: toUrl(parts[0]), refs: parts.slice(1).map(toUrl) });
+    if (parts.length) {
+      elementUrls.push({ frontal: toUrl(parts[0]), refs: parts.slice(1).map(toUrl) });
+      elementTypes.push(type);
+    }
     const d = await describePiece(mismatched.has(i) ? "mismatched earring pair" : type, parts).catch(() => "");
     if (d) blueprints.push(`PIECE ${i + 1} exact design (follow to the letter in every frame): ${d}`);
     if (!photos.length) return Response.json({ error: "Add photos for each piece." }, { status: 400 });
@@ -155,11 +159,21 @@ export async function POST(request: Request) {
         if (portrait) images.push(portrait);
       }
       const tags = elementUrls.map((_, i) => `@Element${i + 1}`).join(" and ");
+      // Say what each piece is and where it is worn, or the video may wear an earring as a pendant.
+      const WORN: Record<string, string> = {
+        earring: "an earring hanging from her earlobe",
+        ring: "a ring on her finger",
+        bracelet: "a bracelet on her wrist",
+        necklace: "a necklace around her neck",
+      };
+      const worn = elementUrls
+        .map((_, i) => `@Element${i + 1} is ${noModel ? `a ${elementTypes[i]}` : WORN[elementTypes[i]] ?? `a ${elementTypes[i]}`}`)
+        .join("; ");
       const falId = await submitReferenceVideo({
         // Multi-shot sends only the shot prompts, so everything that must hold in every shot goes in the rules.
         // Kling allows 512 characters per shot, so the rules that every shot keeps are short.
         rules: [
-          `${tags} exact as referenced, unchanged.`,
+          `${worn}, exact as referenced, unchanged.`,
           noModel
             ? "No people."
             : images.length

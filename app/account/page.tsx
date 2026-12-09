@@ -19,8 +19,6 @@ export default function Account() {
   const [email, setEmail] = useState<string | null | undefined>(undefined);
   const [balance, setBalance] = useState<number | null>(null);
   const [events, setEvents] = useState<CreditEvent[]>([]);
-  const [password, setPassword] = useState("");
-  const [pwState, setPwState] = useState("");
   const [buying, setBuying] = useState(false);
 
   useEffect(() => {
@@ -40,14 +38,6 @@ export default function Account() {
       setEvents((history.data ?? []) as CreditEvent[]);
     });
   }, [supabase]);
-
-  async function changePassword(e: React.FormEvent) {
-    e.preventDefault();
-    if (!supabase) return;
-    const { error } = await supabase.auth.updateUser({ password });
-    setPwState(error ? error.message : "Password updated.");
-    if (!error) setPassword("");
-  }
 
   async function buy() {
     setBuying(true);
@@ -88,22 +78,6 @@ export default function Account() {
           <br />
           {email ?? "…"}
         </p>
-        <form onSubmit={changePassword} className="mt-4 flex flex-wrap gap-2">
-          <input
-            type="password"
-            minLength={8}
-            required
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="New password (8+ characters)"
-            className="min-w-0 flex-1 rounded-lg border border-stone-300 px-3 py-2 text-sm outline-none focus:border-black"
-          />
-          <button type="submit" className="rounded-full bg-black px-4 py-2 text-sm font-medium text-white">
-            Change password
-          </button>
-        </form>
-        {pwState && <p className="mt-2 text-sm">{pwState}</p>}
       </section>
 
       <section className="rounded-2xl border border-black/10 p-5">

@@ -44,11 +44,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <AccountMenu />
         </header>
         {children}
-        <footer className="mx-auto mt-auto flex w-full max-w-3xl flex-wrap justify-center gap-x-4 gap-y-1 px-4 pb-20 pt-8 text-center text-xs text-stone-500 sm:px-6">
-          <span>Results are AI-generated. Check them before you post.</span>
-          <Link href="/terms" className="underline">Terms</Link>
-          <Link href="/privacy" className="underline">Privacy</Link>
-          <Feedback />
+        <footer className="mx-auto mt-auto flex w-full max-w-3xl flex-col items-center gap-2 px-4 pb-10 pt-8 text-center text-xs text-stone-500 sm:px-6">
+          <p>Results are AI-generated. Check them before you post.</p>
+          <nav className="flex items-center gap-4">
+            <Link href="/terms" className="underline">Terms</Link>
+            <Link href="/privacy" className="underline">Privacy</Link>
+            <Feedback />
+          </nav>
         </footer>
         <AuthHashHandler />
       </body>

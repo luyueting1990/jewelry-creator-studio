@@ -73,6 +73,9 @@ export default function Account() {
 
   return (
     <main className="mx-auto w-full max-w-2xl space-y-6 px-4 py-12 sm:px-6">
+      <Link href="/" className="inline-block text-sm underline">
+        ← Back to the studio
+      </Link>
       <h1 className="font-display text-3xl font-black">My account</h1>
 
       <section className="rounded-2xl border border-black/10 p-5">

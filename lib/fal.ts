@@ -57,7 +57,7 @@ export async function videoStatus(id: string): Promise<VideoStatus> {
 }
 
 /** Kling 3.0 Omni: video straight from reference images (the jewelry as an element), with real multi-shot cuts. */
-export const REFERENCE_MODEL = process.env.FAL_REFERENCE_MODEL ?? "fal-ai/kling-video/o3/standard/reference-to-video";
+export const REFERENCE_MODEL = process.env.FAL_REFERENCE_MODEL ?? "fal-ai/kling-video/o3/pro/reference-to-video";
 
 export async function submitReferenceVideo(opts: {
   prompt: string;

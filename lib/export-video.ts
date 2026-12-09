@@ -9,7 +9,7 @@ import type { FFmpeg } from "@ffmpeg/ffmpeg";
 
 export type Resolution = "2k" | "4k";
 const SIZE: Record<Resolution, string> = { "2k": "1440:2560", "4k": "2160:3840" };
-const CORE = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd";
+const CORE = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm";
 
 let loading: Promise<FFmpeg> | null = null;
 

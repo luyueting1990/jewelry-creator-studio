@@ -191,6 +191,17 @@ function TrendCard({
   saved?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [examples, setExamples] = useState<{ id: string; title: string; channel: string; views: number; thumb: string; url: string }[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/trends/examples?q=${encodeURIComponent(t.search || t.name)}`)
+      .then((r) => r.json())
+      .then((j) => live && setExamples(j.examples ?? []))
+      .catch(() => live && setExamples([]));
+    return () => {
+      live = false;
+    };
+  }, [t.search, t.name]);
   return (
     <div className="flex flex-col rounded-2xl border border-black/10 bg-white p-4 text-sm">
       <p className="font-display text-lg font-bold">{t.name}</p>
@@ -215,6 +226,20 @@ function TrendCard({
             );
           })}
         </p>
+      )}
+      {examples && examples.length > 0 && (
+        <div className="mt-3">
+          <p className="text-xs font-medium">Real examples (10k+ views)</p>
+          <div className="mt-1 grid grid-cols-3 gap-2">
+            {examples.map((e) => (
+              <a key={e.id} href={e.url} target="_blank" rel="noreferrer" className="group block">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={e.thumb} alt={e.title} className="aspect-[9/16] w-full rounded-lg object-cover group-hover:opacity-80" />
+                <span className="mt-1 block text-[11px] font-medium">▶ {Intl.NumberFormat("en", { notation: "compact" }).format(e.views)} views</span>
+              </a>
+            ))}
+          </div>
+        </div>
       )}
       <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
         {exampleLinks(t).map((l) => (

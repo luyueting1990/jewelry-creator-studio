@@ -1,3 +1,4 @@
+import { friendlyGeminiError } from "./gemini";
 /**
  * Image-to-video with Gemini Omni Flash, on the same GEMINI_API_KEY as photos.
  * Used when FAL_KEY isn't set. The call is synchronous (about 1–2 minutes); the video comes
@@ -43,7 +44,7 @@ export async function makeGeminiVideoFrom(input: VideoInput[]): Promise<string> 
     }),
   });
   const json = (await res.json().catch(() => ({}))) as Interaction;
-  if (!res.ok) throw new Error(json.error?.message ?? `Gemini video error ${res.status}`);
+  if (!res.ok) throw new Error(friendlyGeminiError(json.error?.message ?? `Gemini video error ${res.status}`));
   for (const step of json.steps ?? []) {
     for (const c of step.content ?? []) {
       if (c.type === "video" && c.uri) {

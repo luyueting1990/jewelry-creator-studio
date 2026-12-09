@@ -34,7 +34,7 @@ async function call(model: string, parts: Part[], generationConfig: object): Pro
     body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig }),
   });
   const json = (await res.json()) as GeminiResponse;
-  if (!res.ok) throw new Error(json.error?.message ?? `Gemini error ${res.status}`);
+  if (!res.ok) throw new Error(friendlyGeminiError(json.error?.message ?? `Gemini error ${res.status}`));
   if (json.promptFeedback?.blockReason) throw new Error(`Blocked: ${json.promptFeedback.blockReason}`);
   return json;
 }
@@ -78,6 +78,15 @@ export async function checkJewelryMatch(
   return { match: json.match !== false, problems: String(json.problems ?? "").slice(0, 400) };
 }
 
+/** Turns Google billing and quota errors into a message customers can see (details go to the logs). */
+export function friendlyGeminiError(message: string): string {
+  if (/prepayment credits|billing|quota|RESOURCE_EXHAUSTED|exhausted/i.test(message)) {
+    console.error("Gemini billing/quota error:", message);
+    return "The AI is busy right now. Please try again in a little while.";
+  }
+  return message;
+}
+
 /** Asks the text model a question it answers with Google Search, returning plain text and source links. */
 export async function searchGrounded(prompt: string): Promise<{ text: string; sources: { title: string; url: string }[] }> {
   const key = process.env.GEMINI_API_KEY;
@@ -91,7 +100,7 @@ export async function searchGrounded(prompt: string): Promise<{ text: string; so
     candidates?: { groundingMetadata?: { groundingChunks?: { web?: { uri?: string; title?: string } }[] } }[];
   };
   const json = (await res.json()) as Grounded;
-  if (!res.ok) throw new Error(json.error?.message ?? `Gemini error ${res.status}`);
+  if (!res.ok) throw new Error(friendlyGeminiError(json.error?.message ?? `Gemini error ${res.status}`));
   const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
   const sources = (json.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [])
     .map((c) => ({ title: c.web?.title ?? "", url: c.web?.uri ?? "" }))

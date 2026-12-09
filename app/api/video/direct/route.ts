@@ -1,7 +1,7 @@
 import { checkLimit } from "@/lib/limits";
 import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
 import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor } from "@/lib/brief";
-import { describePiece, hasGeminiKey, type Part } from "@/lib/gemini";
+import { describePiece, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
 import { makeGeminiVideoFrom, type VideoInput } from "@/lib/gemini-video";
 import { hasFalKey, submitReferenceVideo } from "@/lib/fal";
 import { MOTIONS, cameraLine } from "@/lib/motion";
@@ -63,7 +63,10 @@ export async function POST(request: Request) {
   const elementUrls: { frontal: string; refs: string[] }[] = [];
   const toUrl = (p: Part) => ("inline_data" in p ? `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` : "");
   for (const [i, type] of types.data.entries()) {
-    const photos = files(form, `product${i}`).slice(0, 2);
+    const all = files(form, `product${i}`);
+    // A clean cutout shows only the jewelry; worn photos would make the video copy the person in them.
+    const clean = all.filter((f) => f.name.includes("-clean"));
+    const photos = (clean.length ? clean : all).slice(0, 2);
     const parts: Part[] = await Promise.all(
       photos.map(async (f) => ({ inline_data: { mime_type: f.type, data: Buffer.from(await f.arrayBuffer()).toString("base64") } })),
     );
@@ -139,15 +142,27 @@ export async function POST(request: Request) {
       const images = await Promise.all(
         modelImages.map(async (f) => `data:${f.type};base64,${Buffer.from(await f.arrayBuffer()).toString("base64")}`),
       );
+      if (!noModel && !images.length && modelDescription) {
+        // One portrait of the AI model, so every shot shows the same face, hair and makeup.
+        const portrait = await generateImage(
+          [
+            {
+              text: `A photorealistic fashion portrait, head and shoulders, of this AI-generated model (not a real person): ${modelDescription}. Plain light grey background, soft even light, no jewelry, neutral expression.`,
+            },
+          ],
+          "9:16",
+        ).catch(() => null);
+        if (portrait) images.push(portrait);
+      }
       const tags = elementUrls.map((_, i) => `@Element${i + 1}`).join(" and ");
       const falId = await submitReferenceVideo({
         // Multi-shot sends only the shot prompts, so everything that must hold in every shot goes in the rules.
         rules: [
-          `The jewelry is ${tags}: keep it exactly as in its reference images (same shape, lines, color, size), never redesigned, with nothing drawn on or over it.`,
+          `The jewelry is ${tags}: keep it exactly as in its reference images (same shape, lines, color, size), never redesigned, with nothing drawn on or over it. Ignore any person shown in the jewelry references; they are only for the jewelry.`,
           noModel
             ? `No people.${scene ? ` Setting: ${scene}.` : ""}`
             : images.length
-              ? "The model is the woman in @Image1, the same person in every shot."
+              ? `The model is the person in @Image1, exactly the same face, hair and makeup in every shot${modelDescription ? ` (${modelDescription})` : ""}.`
               : modelDescription
                 ? `The model, the same person in every shot: ${modelDescription}.`
                 : "",

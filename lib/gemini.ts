@@ -47,8 +47,11 @@ export async function generateJson(parts: Part[]): Promise<unknown> {
 }
 
 /** Asks the image model for one image and returns it as a data URL. */
-export async function generateImage(parts: Part[]): Promise<string> {
-  const json = await call(IMAGE_MODEL, parts, { responseModalities: ["IMAGE"] });
+export const ASPECT_RATIOS = ["4:5", "1:1", "9:16"] as const;
+export type AspectRatio = (typeof ASPECT_RATIOS)[number];
+
+export async function generateImage(parts: Part[], aspectRatio: AspectRatio = "4:5"): Promise<string> {
+  const json = await call(IMAGE_MODEL, parts, { responseModalities: ["IMAGE"], imageConfig: { aspectRatio } });
   const img = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
   if (!img) throw new Error(`No image returned (${json.candidates?.[0]?.finishReason ?? "unknown reason"})`);
   return `data:${img.mimeType};base64,${img.data}`;

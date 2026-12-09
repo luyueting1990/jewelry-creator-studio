@@ -35,6 +35,7 @@ export function Studio() {
   const [refFiles, setRefFiles] = useState<File[]>([]);
   const [refLink, setRefLink] = useState("");
   const [storyline, setStoryline] = useState("");
+  const [aspect, setAspect] = useState<"4:5" | "1:1" | "9:16">("4:5");
   const [musicMode, setMusicMode] = useState<"recommend" | "upload" | "none">("recommend");
   const [musicFiles, setMusicFiles] = useState<File[]>([]);
   const [musicRights, setMusicRights] = useState(false);
@@ -104,6 +105,7 @@ export function Studio() {
     }
     form.set("brief", JSON.stringify(brief));
     form.set("scale", scale);
+    form.set("aspect", aspect);
     return form;
   }
 
@@ -410,11 +412,34 @@ export function Studio() {
               <dd>{scale}</dd>
             </div>
           </dl>
+          <div className="mt-6 flex flex-wrap items-center gap-3 text-sm">
+            <span className="font-medium">Photo size</span>
+            <div className="inline-flex rounded-full border border-stone-300 p-1 text-xs" role="tablist">
+              {(
+                [
+                  ["4:5", "4:5 Feed post"],
+                  ["1:1", "1:1 Square"],
+                  ["9:16", "9:16 Story / Reel"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={aspect === value}
+                  onClick={() => setAspect(value)}
+                  className={`rounded-full px-3 py-1 ${aspect === value ? "bg-black text-white" : "text-stone-600"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
           <button
             type="button"
             disabled={busy !== null}
             onClick={generate}
-            className="mt-6 rounded-full bg-stone-900 px-6 py-3 text-sm font-medium text-white transition hover:bg-stone-700 disabled:opacity-40"
+            className="mt-4 rounded-full bg-stone-900 px-6 py-3 text-sm font-medium text-white transition hover:bg-stone-700 disabled:opacity-40"
           >
             {busy === "shots" ? "Shooting 4 photos… (about 30 seconds)" : "Generate 4 shots"}
           </button>
@@ -440,6 +465,7 @@ export function Studio() {
                 onIdeas={ideasFor}
                 onVideo={(shot) => setVideoShot({ shot, n: i + 1 })}
                 isVideoShot={videoShot?.n === i + 1}
+                aspect={aspect}
               />
             ))}
           </div>

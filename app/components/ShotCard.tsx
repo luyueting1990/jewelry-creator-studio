@@ -19,9 +19,12 @@ type Props = {
   onIdeas: (shot: Shot) => Promise<string[]>;
   onVideo: (shot: Shot) => void;
   isVideoShot: boolean;
+  aspect?: "4:5" | "1:1" | "9:16";
 };
 
-export function ShotCard({ n, versions, checks, busy, disabled, onRegenerate, onIdeas, onVideo, isVideoShot }: Props) {
+const ASPECT_CLASS = { "4:5": "aspect-[4/5]", "1:1": "aspect-square", "9:16": "aspect-[9/16]" } as const;
+
+export function ShotCard({ n, versions, checks, busy, disabled, onRegenerate, onIdeas, onVideo, isVideoShot, aspect = "4:5" }: Props) {
   const [view, setView] = useState(versions.length - 1);
   const [seen, setSeen] = useState(versions.length);
   const [ideas, setIdeas] = useState<string[] | null>(null);
@@ -55,9 +58,9 @@ export function ShotCard({ n, versions, checks, busy, disabled, onRegenerate, on
       <div className="relative">
         {shot.url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={shot.url} alt={`Shot ${n}, version ${view + 1}`} className="aspect-[4/5] w-full object-cover" />
+          <img src={shot.url} alt={`Shot ${n}, version ${view + 1}`} className={`${ASPECT_CLASS[aspect]} w-full object-cover`} />
         ) : (
-          <div className="flex aspect-[4/5] items-center justify-center bg-gradient-to-br from-nwb-pink/40 to-nwb-lilac/40 p-6 text-center text-sm text-stone-600">
+          <div className={`flex ${ASPECT_CLASS[aspect]} items-center justify-center bg-gradient-to-br from-nwb-pink/40 to-nwb-lilac/40 p-6 text-center text-sm text-stone-600`}>
             {shot.demo ? `Shot ${n}, version ${view + 1}, appears here once the Gemini API key is added.` : `Shot ${n} failed: ${shot.error}`}
           </div>
         )}

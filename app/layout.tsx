@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Bodoni_Moda, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import Link from "next/link";
 import { AccountMenu } from "./components/AccountMenu";
+import { Feedback } from "./components/Feedback";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -36,6 +38,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <AccountMenu />
         </header>
         {children}
+        <footer className="mx-auto mt-auto flex w-full max-w-3xl gap-4 px-6 py-8 text-xs text-stone-500">
+          <span>Results are AI-generated. Check them before you post.</span>
+          <Link href="/terms" className="underline">Terms</Link>
+          <Link href="/privacy" className="underline">Privacy</Link>
+        </footer>
+        <Feedback />
       </body>
     </html>
   );

@@ -1,6 +1,6 @@
 import { checkLimit } from "@/lib/limits";
 import { BriefSchema, JEWELRY, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor, stackingLine } from "@/lib/brief";
-import { fileToPart, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
+import { ASPECT_RATIOS, fileToPart, generateImage, hasGeminiKey, type AspectRatio, type Part } from "@/lib/gemini";
 import { z } from "zod";
 
 export const maxDuration = 120;
@@ -48,6 +48,8 @@ export async function POST(request: Request) {
   const scale = String(form.get("scale") ?? "");
   const modelDescription = String(form.get("modelDescription") ?? "").trim().slice(0, 500);
   const noModel = form.get("noModel") === "1";
+  const aspectRaw = String(form.get("aspect") ?? "4:5");
+  const aspect: AspectRatio = (ASPECT_RATIOS as readonly string[]).includes(aspectRaw) ? (aspectRaw as AspectRatio) : "4:5";
   const onlyRaw = form.get("only");
   const only = onlyRaw === null ? null : Number(onlyRaw);
   const revision = String(form.get("revision") ?? "").trim().slice(0, 300);
@@ -114,7 +116,7 @@ No text, logos or watermarks.`;
   const slots = only === null ? [...Array(SHOT_COUNT).keys()] : [only];
   const change = revision ? `\nRevision requested by the user, apply it while keeping everything else: ${revision}` : "";
   const results = await Promise.allSettled(
-    slots.map((i) => generateImage([{ text: `${prompt}\n${variations[i]}${change}` }, ...referenceParts])),
+    slots.map((i) => generateImage([{ text: `${prompt}\n${variations[i]}${change}` }, ...referenceParts], aspect)),
   );
 
   const stamp = Date.now();

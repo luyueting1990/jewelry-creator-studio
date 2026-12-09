@@ -11,15 +11,36 @@ type Props = {
   onChange: (files: File[]) => void;
 };
 
+/** Shrinks a photo to at most 1600 px on its long side (JPEG), so uploads stay under the server's size limit. */
+async function shrink(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.type === "image/gif" || file.size < 600_000) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
+}
+
 /** A drop-zone style picker that shows thumbnails and lets the user remove a file. */
 export function PhotoPicker({ label, hint, max, accept = "image/*", files, onChange }: Props) {
   const id = useId();
   const urls = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
   useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls]);
 
-  function add(list: FileList | null) {
+  async function add(list: FileList | null) {
     if (!list) return;
-    onChange([...files, ...Array.from(list)].slice(0, max));
+    const picked = await Promise.all(Array.from(list).slice(0, max).map(shrink));
+    onChange([...files, ...picked].slice(0, max));
   }
 
   return (

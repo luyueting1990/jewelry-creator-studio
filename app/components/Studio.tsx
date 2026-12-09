@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Brief } from "@/lib/brief";
 import { PhotoPicker } from "./PhotoPicker";
 import { ChipRow } from "./ChipRow";
@@ -59,6 +59,10 @@ export function Studio() {
     }
   });
   const [aspect, setAspect] = useState<"4:5" | "1:1" | "9:16">("4:5");
+  // Arriving from a trend: bring the banner into view (the page loads at the top).
+  useEffect(() => {
+    if (trendName) document.getElementById("studio")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [trendName]);
   const [makeMode, setMakeMode] = useState<"photos" | "video">(() => (trendName ? "video" : "photos"));
   const [count, setCount] = useState<1 | 2 | 4>(1);
   const [shootPass, setShootPass] = useState("");

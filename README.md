@@ -18,7 +18,7 @@ Small jewelry brands upload their pieces (or paste a product link), pick a model
 
 ## Stack
 
-Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 · Gemini 2.5 Flash (brief, ideas, size check) and Gemini 2.5 Flash Image (photos) · fal.ai Kling (video) · ffmpeg.wasm (export) · Supabase (auth, Postgres, storage) · Stripe (payments) · Vercel (hosting) · Vitest
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 · Gemini 3.5 Flash-Lite (brief, ideas, size check) and Gemini 3.1 Flash Image, "Nano Banana 2" (photos) · fal.ai Kling (video) · ffmpeg.wasm (export) · Supabase (auth, Postgres, storage) · Stripe (payments) · Vercel (hosting) · Vitest
 
 ## How it works
 

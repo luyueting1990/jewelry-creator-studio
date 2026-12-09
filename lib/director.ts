@@ -16,6 +16,7 @@ export async function directVideo(opts: {
   storyline?: string;
   revision?: string;
   photos?: Part[];
+  model?: string;
 }): Promise<{ concept: string; script: string; shots: { prompt: string; seconds: number }[] }> {
   // With no storyline from the user, ride one of this week's trends so the video feels current.
   let trendLine = "";
@@ -32,7 +33,7 @@ export async function directVideo(opts: {
     ...(opts.photos ?? []),
     {
       text: `You are the creative director of a bold, award-winning jewelry brand campaign for Instagram Reels (think Kive, Jacquemus, Bottega ads: wide-angle lenses close to the model, sculptural poses, hands reaching toward the lens, macro details, fast confident cuts).
-Write an original ${opts.seconds}-second vertical video concept for ${opts.noModel ? `${opts.wearing}, with no person` : `a model wearing ${opts.wearing}`}.
+Write an original ${opts.seconds}-second vertical video concept for ${opts.noModel ? `${opts.wearing}, with no person` : `a model wearing ${opts.wearing}`}.${opts.model ? ` The model must be exactly this person in every shot: ${opts.model}.` : ""}
 Look and feel to keep: lighting ${opts.brief.lighting}; background ${opts.brief.background}; palette ${opts.brief.palette.join(", ")}; mood ${opts.brief.mood}.${hasReference ? ` MOST IMPORTANT: the user gave a reference video. Recreate its camera moves, action, pacing and cuts as closely as possible, only swapping in this jewelry: ${opts.brief.camera}. Framing like the reference: ${opts.brief.framing}. Pose: ${opts.brief.pose}.` : ""}${opts.storyline ? ` The user's storyline: ${opts.storyline}.` : ""}${opts.revision ? ` The user asked to change: ${opts.revision}.` : ""}${trendLine}
 Rules: ONE consistent look for the whole film: the same location, the same light and color grade (${opts.brief.lighting}; palette ${opts.brief.palette.join(", ")}), the same outfit and hair in every shot, and the concept sentence must describe exactly that look. No graphics, cursors, text, overlays, particles or visual effects of any kind: only real camera work on a real scene. The model is alive and fluid like a real fashion film: in every shot she moves continuously through more than one natural action (turns, walks, touches her hair, looks to camera, laughs, spins), never just one stiff movement, and the camera moves with her. 3 or 4 shots with hard cuts, timed to fill exactly ${opts.seconds} seconds. Every shot has a different camera angle and a different, specific action, and at least one shot is surprising. The jewelry is the hero in every shot and must stay exactly as in the photos; never add other jewelry. No text on screen.
 Ideas you may use, remix or ignore:

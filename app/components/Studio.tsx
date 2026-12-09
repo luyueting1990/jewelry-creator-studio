@@ -624,6 +624,7 @@ export function Studio() {
           directForm={videoForm}
           types={pieces.map((p) => p.type)}
           noModel={modelMode === "none"}
+          modelDescription={modelMode === "ai" ? modelDescription : undefined}
           brief={brief}
           storyline={storyline}
           musicMode={musicMode}
@@ -637,6 +638,7 @@ export function Studio() {
           shot={{ url: videoShot.shot.url, n: videoShot.n }}
           types={pieces.map((p) => p.type)}
           noModel={modelMode === "none"}
+          modelDescription={modelMode === "ai" ? modelDescription : undefined}
           pass={videoShot.pass}
           brief={brief}
           storyline={storyline}

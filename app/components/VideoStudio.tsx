@@ -24,13 +24,14 @@ type Props = {
   pass?: string;
   types: JewelryType[];
   noModel: boolean;
+  modelDescription?: string;
 };
 
 type Plan = { concept: string; shots: { prompt: string; seconds: number }[] };
 
 const IDEAS = ["Slower push-in", "More sparkle on the jewelry", "Warmer golden light", "Model turns her head slowly"];
 
-export function VideoStudio({ shot, directForm, brief, storyline, musicMode, musicFile, pass: paidPass, types, noModel }: Props) {
+export function VideoStudio({ shot, directForm, brief, storyline, musicMode, musicFile, pass: paidPass, types, noModel, modelDescription }: Props) {
   const [versions, setVersions] = useState<Version[]>([]);
   const [view, setView] = useState(0);
   const [making, setMaking] = useState(false);
@@ -82,7 +83,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
       const res = await fetch("/api/video/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brief, types, noModel, seconds, storyline: storyline || undefined, image: shot?.url ?? undefined }),
+        body: JSON.stringify({ brief, types, noModel, seconds, storyline: storyline || undefined, image: shot?.url ?? undefined, model: modelDescription || undefined }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);

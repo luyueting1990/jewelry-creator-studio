@@ -14,6 +14,7 @@ const Body = z.object({
   storyline: z.string().max(1000).optional(),
   revision: z.string().max(300).optional(),
   image: z.string().startsWith("data:image/").max(4_000_000).optional(),
+  model: z.string().max(500).optional(),
 });
 
 /** POST → { concept, shots }: the free, editable plan for a mini movie (text only, nothing is filmed). */
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
   if (limited) return limited;
   const body = Body.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "Create the shot brief first." }, { status: 400 });
-  const { brief, types, noModel, seconds = 8, storyline, revision, image } = body.data;
+  const { brief, types, noModel, seconds = 8, storyline, revision, image, model } = body.data;
   if (!hasGeminiKey()) {
     return Response.json({
       concept: "Demo idea",
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
       storyline,
       revision,
       photos: image ? [dataUrlToPart(image)] : undefined,
+      model,
     });
     return Response.json({ concept: plan.concept, shots: plan.shots });
   } catch (err) {

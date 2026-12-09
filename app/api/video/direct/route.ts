@@ -95,6 +95,7 @@ export async function POST(request: Request) {
         seconds: secs,
         storyline,
         revision,
+        model: noModel ? undefined : modelDescription || undefined,
         photos: input.filter((p): p is Extract<VideoInput, { type: "image" }> => p.type === "image").slice(0, 3).map((p) => ({ inline_data: { mime_type: p.mime_type, data: p.data } })),
       }).catch(() => null)
     : null;
@@ -140,7 +141,22 @@ export async function POST(request: Request) {
       );
       const tags = elementUrls.map((_, i) => `@Element${i + 1}`).join(" and ");
       const falId = await submitReferenceVideo({
-        rules: `The jewelry is ${tags}: keep it exactly as in its reference images (same shape, lines, color, size), never redesigned, with nothing drawn on or over it. Photorealistic fashion film, no graphics or effects.${images.length ? " The model looks like @Image1." : ""}`,
+        // Multi-shot sends only the shot prompts, so everything that must hold in every shot goes in the rules.
+        rules: [
+          `The jewelry is ${tags}: keep it exactly as in its reference images (same shape, lines, color, size), never redesigned, with nothing drawn on or over it.`,
+          noModel
+            ? `No people.${scene ? ` Setting: ${scene}.` : ""}`
+            : images.length
+              ? "The model is the woman in @Image1, the same person in every shot."
+              : modelDescription
+                ? `The model, the same person in every shot: ${modelDescription}.`
+                : "",
+          files(form, "outfit").length && !noModel ? "She wears the outfit from the outfit photos." : "",
+          `Light and color, the same in every shot: ${b.lighting}; palette ${b.palette.join(", ")}; mood ${b.mood}.`,
+          "Photorealistic fashion film, natural colors, no graphics or effects.",
+        ]
+          .filter(Boolean)
+          .join(" "),
         prompt: finalText,
         elements: elementUrls,
         images,

@@ -372,10 +372,13 @@ export function Studio() {
         />
         <label className="block text-sm font-medium">
           Storyline for the video <span className="font-normal text-stone-500">(optional with a reference, or use it on its own)</span>
+          {trendName && storyline.startsWith("Recreate the") && (
+            <span className="mt-1 block w-fit rounded-full bg-nwb-pink px-3 py-1 text-xs font-medium">✨ Filled in from the trend: {trendName}</span>
+          )}
           <textarea
             value={storyline}
             onChange={(e) => setStoryline(e.target.value)}
-            rows={3}
+            rows={storyline.length > 200 ? 6 : 3}
             maxLength={1000}
             placeholder={`e.g. She steps out of the shade into golden-hour light and the ${pieces[0].type} catches the sun.`}
             className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal outline-none focus:border-stone-900"

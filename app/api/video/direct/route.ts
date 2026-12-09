@@ -1,7 +1,7 @@
 import { checkLimit } from "@/lib/limits";
 import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
 import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor } from "@/lib/brief";
-import { hasGeminiKey } from "@/lib/gemini";
+import { describePiece, hasGeminiKey, type Part } from "@/lib/gemini";
 import { makeGeminiVideoFrom, type VideoInput } from "@/lib/gemini-video";
 import { MOTIONS, cameraLine } from "@/lib/motion";
 import { directVideo } from "@/lib/director";
@@ -58,8 +58,14 @@ export async function POST(request: Request) {
     for (const f of room) input.push(await image(f));
     count += room.length;
   };
+  const blueprints: string[] = [];
   for (const [i, type] of types.data.entries()) {
     const photos = files(form, `product${i}`).slice(0, 2);
+    const parts: Part[] = await Promise.all(
+      photos.map(async (f) => ({ inline_data: { mime_type: f.type, data: Buffer.from(await f.arrayBuffer()).toString("base64") } })),
+    );
+    const d = await describePiece(mismatched.has(i) ? "mismatched earring pair" : type, parts).catch(() => "");
+    if (d) blueprints.push(`PIECE ${i + 1} exact design (follow to the letter in every frame): ${d}`);
     if (!photos.length) return Response.json({ error: "Add photos for each piece." }, { status: 400 });
     await add(
       mismatched.has(i)
@@ -90,6 +96,8 @@ export async function POST(request: Request) {
       `A creative, photorealistic ${secs}-second vertical jewelry video of ${noModel ? `${wearing}, with no person in the shot${scene ? `. Setting: ${scene}` : ""}` : `a model wearing ${wearing}`}.`,
       !noModel && !files(form, "model").length && modelDescription ? `The model is an AI-generated person: ${modelDescription}.` : "",
       "Each PIECE image shows the real jewelry: reproduce every piece exactly (shape, color, material, size, details) and keep it identical in every frame. The ONLY jewelry in the video is the PIECE jewelry.",
+      ...blueprints,
+      "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile, no added eyes, outlines or parts.",
       files(form, "outfit").length ? (noModel ? "Style the OUTFIT items into the scene as props." : "The model wears the OUTFIT clothes and shoes.") : "",
       plan?.script
         ? `Follow this shot script exactly, with hard cuts between shots: ${plan.script}`

@@ -30,7 +30,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
   const [versions, setVersions] = useState<Version[]>([]);
   const [view, setView] = useState(0);
   const [making, setMaking] = useState(false);
-  const [motion, setMotion] = useState<string>("director");
+  const [motion, setMotion] = useState<string>(brief.camera && brief.camera !== "static" ? "ref" : "director");
   const [pass, setPass] = useState(paidPass ?? "");
   const [help, setHelp] = useState<string | null>(null);
   const [angle, setAngle] = useState("auto");

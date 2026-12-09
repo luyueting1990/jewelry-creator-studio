@@ -1,0 +1,111 @@
+import { checkLimit } from "@/lib/limits";
+import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
+import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces } from "@/lib/brief";
+import { checkJewelryMatch, describePiece, fileToPart, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
+import { checkShootPass, shootPass } from "@/lib/pass";
+import { lookLine } from "@/lib/looks";
+import { z } from "zod";
+
+export const maxDuration = 120;
+
+function files(form: FormData, key: string): File[] {
+  return form.getAll(key).filter((f): f is File => f instanceof File && f.size > 0 && f.type.startsWith("image/"));
+}
+
+const WORN: Record<string, string> = {
+  earring: "hanging from her earlobe",
+  ring: "on her finger",
+  bracelet: "on her wrist",
+  necklace: "around her neck",
+};
+
+/**
+ * Image-first mini movie, step 1: the opening still of one shot (Nano Banana), checked against the real jewelry.
+ * The first still of a set costs 1 shoot and returns a pass; the other stills, redos and animating are free with it.
+ * Later stills get the first one as "anchor" so every shot has the same model, outfit and light.
+ */
+export async function POST(request: Request) {
+  const limited = checkLimit(request, "video");
+  if (limited) return limited;
+  if (!hasGeminiKey()) return Response.json({ error: "Video is not set up yet." }, { status: 503 });
+
+  const form = await request.formData();
+  const types = z.array(JewelryTypeSchema).min(1).max(MAX_PIECES).safeParse(JSON.parse(String(form.get("types") ?? "[]")));
+  if (!types.success) return Response.json({ error: "Add at least one piece." }, { status: 400 });
+  const brief = BriefSchema.safeParse(JSON.parse(String(form.get("brief") ?? "null")));
+  if (!brief.success) return Response.json({ error: "Create the shot brief first." }, { status: 400 });
+  const shot = String(form.get("shot") ?? "").trim().slice(0, 600);
+  if (!shot) return Response.json({ error: "Plan the mini movie first." }, { status: 400 });
+  const concept = String(form.get("concept") ?? "").slice(0, 300);
+  const fix = String(form.get("fix") ?? "").trim().slice(0, 300);
+  const noModel = form.get("noModel") === "1";
+  const modelDescription = String(form.get("modelDescription") ?? "").trim().slice(0, 500);
+  const scene = String(form.get("sceneDescription") ?? "").trim().slice(0, 500);
+  const mismatched = new Set<number>(z.array(z.number().int()).catch([]).parse(JSON.parse(String(form.get("mismatched") ?? "[]"))));
+  const b = brief.data;
+  const look = lookLine(String(form.get("look") ?? "brief"), `${b.lighting}; background ${b.background}; palette ${b.palette.join(", ")}`);
+
+  const parts: Part[] = [];
+  const productParts: Part[] = [];
+  const blueprints: string[] = [];
+  for (const [i, type] of types.data.entries()) {
+    const all = files(form, `product${i}`);
+    if (!all.length) return Response.json({ error: "Add photos for each piece." }, { status: 400 });
+    // The clean close-up first: it shows only the jewelry, sharp.
+    const photos = [...all.filter((f) => f.name.includes("-clean")), ...all.filter((f) => !f.name.includes("-clean"))].slice(0, 2);
+    const ps = await Promise.all(photos.map(fileToPart));
+    productParts.push(...ps);
+    const kind = mismatched.has(i) ? "mismatched earring pair" : type;
+    parts.push({ text: `PIECE ${i + 1} (${kind}, worn ${WORN[type] ?? ""}). The real product: copy it exactly, ignore any person in these photos:` }, ...ps);
+    const d = await describePiece(kind, ps).catch(() => "");
+    if (d) blueprints.push(`PIECE ${i + 1} exact design: ${d}`);
+  }
+  const anchor = files(form, "anchor")[0];
+  if (anchor) parts.push({ text: "ANCHOR: an earlier still of this same film. Keep the same model (face, hair, makeup), outfit, location, light and color grade:" }, await fileToPart(anchor));
+  const model = noModel ? [] : files(form, "model").slice(0, 1);
+  if (model.length) parts.push({ text: "MODEL: use only this person's face, hair and look (ignore any jewelry she wears):" }, await fileToPart(model[0]));
+  const outfit = files(form, "outfit").slice(0, 1);
+  if (outfit.length) parts.push({ text: "OUTFIT (clothes or shoes only):" }, await fileToPart(outfit[0]));
+
+  const wearing = listPieces(types.data.map((type) => ({ type })));
+  const prompt = [
+    `The opening frame of one shot in a vertical 9:16 jewelry fashion film${concept ? ` ("${concept}")` : ""}. A real, photorealistic photo, shot on a high-end cinema camera, tack-sharp.`,
+    `Shot: ${shot}`,
+    noModel
+      ? `No person: ${wearing} styled in the scene${scene ? `. Setting: ${scene}` : ""}.`
+      : `A model wearing ${wearing}.${!model.length && !anchor && modelDescription ? ` The model is an AI-generated person: ${modelDescription}.` : ""}`,
+    `Look: ${look}. Mood: ${b.mood}.`,
+    "The PIECE jewelry is the hero: reproduce it exactly as in its photos (silhouette, every line and opening, colors, metal, proportions) and render it crisp with clean, smooth edges and correct real-world size. It is the only jewelry in the frame.",
+    ...blueprints,
+    "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
+    "Natural skin texture, natural hands. The pose is mid-movement (caught in motion), not a stiff posed portrait. No text, logos, graphics or effects.",
+    fix ? `Change requested by the user: ${fix}.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const uid = await currentUserId();
+  const charged = !(uid && checkShootPass(uid, String(form.get("pass") ?? "")));
+  if (charged) {
+    const refused = await chargeCredits(1, "video");
+    if (refused) return refused;
+  }
+  try {
+    let image = await generateImage([...parts, { text: prompt }], "9:16");
+    let warning = "";
+    const check = await checkJewelryMatch(productParts, image).catch(() => null);
+    if (check?.major) {
+      // One redraw that names exactly what was wrong.
+      image = await generateImage(
+        [...parts, { text: `${prompt}\nA previous attempt got the jewelry wrong: ${check.problems}. Fix that: match the PIECE photos exactly.` }],
+        "9:16",
+      );
+      const again = await checkJewelryMatch(productParts, image).catch(() => null);
+      if (again?.major) warning = again.problems || "The jewelry may not match exactly. Try Redo.";
+    }
+    return Response.json({ image, warning, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
+  } catch (err) {
+    if (charged) await refundCredits(1, "keyframe failed");
+    return Response.json({ error: err instanceof Error ? err.message : "Couldn't make the still" }, { status: 502 });
+  }
+}

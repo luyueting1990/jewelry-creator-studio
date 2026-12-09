@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Brief, JewelryType } from "@/lib/brief";
-import { exportVideo, type Resolution } from "@/lib/export-video";
+import { cutClips, exportVideo, type Resolution } from "@/lib/export-video";
+import { LOOKS } from "@/lib/looks";
 import { PhotoPicker } from "./PhotoPicker";
 import { INCLUDED_REGENERATIONS } from "./ShotCard";
 import { ChipRow } from "./ChipRow";
@@ -27,6 +28,24 @@ type Props = {
   modelDescription?: string;
 };
 
+type Still = { image: string | null; blob: Blob | null; warning: string; busy: boolean; error?: string };
+
+/** Shrinks a still to a ~1080-wide JPEG so it fits in requests. */
+async function toJpeg(dataUrl: string): Promise<{ url: string; blob: Blob }> {
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  const scale = Math.min(1, 1080 / img.naturalWidth);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob>((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error("Couldn't read the still"))), "image/jpeg", 0.9));
+  return { url: canvas.toDataURL("image/jpeg", 0.9), blob };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 type Plan = { concept: string; shots: { prompt: string; seconds: number }[] };
 
 const IDEAS = ["Slower push-in", "More sparkle on the jewelry", "Warmer golden light", "Model turns her head slowly"];
@@ -50,6 +69,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
   const [exporting, setExporting] = useState<number | null>(null);
   const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
   const [error, setError] = useState("");
+  const [look, setLook] = useState("brief");
+  const [stills, setStills] = useState<Still[] | null>(null);
+  const [cutting, setCutting] = useState("");
   const timers = useRef<number[]>([]);
 
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
@@ -75,6 +97,12 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
     timers.current.push(window.setTimeout(tick, 2000));
   }
 
+  /** The brief with the chosen look's light, so the plan describes the same look the stills use. */
+  function lookBrief(): Brief {
+    const l = LOOKS.find((x) => x.id === look && x.prompt);
+    return l ? { ...brief, lighting: l.prompt, background: l.label } : brief;
+  }
+
   /** Free step: the AI writes the mini movie's idea and shots, which the user can edit before filming. */
   async function makePlan() {
     setPlanning(true);
@@ -83,7 +111,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
       const res = await fetch("/api/video/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brief, types, noModel, seconds, storyline: storyline || undefined, image: shot?.url ?? undefined, model: modelDescription || undefined }),
+        body: JSON.stringify({ brief: lookBrief(), types, noModel, seconds, storyline: storyline || undefined, image: shot?.url ?? undefined, model: modelDescription || undefined }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
@@ -138,6 +166,105 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
       setError(e instanceof Error ? e.message : "Couldn't start the video.");
     } finally {
       setMaking(false);
+    }
+  }
+
+  // Image-first mini movie (video mode with a plan): one approved still per shot, then each still is animated and cut together.
+  const imageFirst = Boolean(directForm);
+
+  async function requestStill(i: number, anchor: Blob | null, currentPass: string): Promise<{ still: Still; pass: string }> {
+    if (!directForm || !plan) throw new Error("Plan the mini movie first.");
+    const form = directForm();
+    form.set("brief", JSON.stringify(brief));
+    form.set("shot", plan.shots[i].prompt);
+    form.set("concept", plan.concept);
+    form.set("look", look);
+    if (currentPass) form.set("pass", currentPass);
+    if (anchor) form.append("anchor", new File([anchor], "anchor.jpg", { type: "image/jpeg" }));
+    const res = await fetch("/api/video/keyframe", { method: "POST", body: form });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error);
+    const jpg = await toJpeg(json.image);
+    return { still: { image: jpg.url, blob: jpg.blob, warning: json.warning ?? "", busy: false }, pass: json.pass || currentPass };
+  }
+
+  async function makeStills() {
+    if (!plan) return;
+    setError("");
+    const n = plan.shots.length;
+    setStills(Array.from({ length: n }, () => ({ image: null, blob: null, warning: "", busy: true })));
+    try {
+      // The first still sets the model, outfit and light; the others copy it.
+      const first = await requestStill(0, null, pass);
+      setPass(first.pass);
+      window.dispatchEvent(new Event("jcs-credits-changed"));
+      setStills((all) => all && all.map((s, j) => (j === 0 ? first.still : s)));
+      await Promise.all(
+        plan.shots.slice(1).map(async (_, k) => {
+          const i = k + 1;
+          try {
+            const r = await requestStill(i, first.still.blob, first.pass);
+            setStills((all) => all && all.map((s, j) => (j === i ? r.still : s)));
+          } catch (e) {
+            setStills((all) => all && all.map((s, j) => (j === i ? { ...s, busy: false, error: e instanceof Error ? e.message : "Failed" } : s)));
+          }
+        }),
+      );
+    } catch (e) {
+      setStills(null);
+      setError(e instanceof Error ? e.message : "Couldn't make the stills.");
+    }
+  }
+
+  async function redoStill(i: number) {
+    if (!stills) return;
+    const anchor = stills.find((s, j) => j !== i && s.blob)?.blob ?? null;
+    setStills(stills.map((s, j) => (j === i ? { ...s, busy: true, error: undefined } : s)));
+    try {
+      const r = await requestStill(i, anchor, pass);
+      setPass(r.pass);
+      setStills((all) => all && all.map((s, j) => (j === i ? r.still : s)));
+    } catch (e) {
+      setStills((all) => all && all.map((s, j) => (j === i ? { ...s, busy: false, error: e instanceof Error ? e.message : "Failed" } : s)));
+    }
+  }
+
+  async function animate() {
+    if (!plan || !stills || stills.some((s) => !s.image)) return;
+    setError("");
+    setDownload(null);
+    setCutting("Bringing each shot to life… about 2 minutes, keep this page open");
+    try {
+      const urls = await Promise.all(
+        stills.map(async (s, i) => {
+          const res = await fetch("/api/video/clip", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ image: s.image, prompt: plan.shots[i].prompt, pass }),
+          });
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error);
+          for (;;) {
+            await sleep(5000);
+            const st = await fetch(`/api/video/${encodeURIComponent(json.id)}`).then((r) => r.json());
+            if (st.status === "done" && st.url) return st.url as string;
+            if (st.status !== "processing") throw new Error(st.error || "A shot failed");
+          }
+        }),
+      );
+      setCutting("Cutting the shots together…");
+      const total = plan.shots.reduce((n, x) => n + x.seconds, 0) || seconds;
+      const lens = plan.shots.map((x) => Math.min(5, Math.max(1, (x.seconds * seconds) / total)));
+      const blob = await cutClips(urls, lens);
+      const v: Version = { id: `movie-${Date.now()}`, status: "done", url: URL.createObjectURL(blob), demo: false, concept: plan.concept };
+      setVersions((all) => {
+        setView(all.length);
+        return [...all, v];
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't make the video.");
+    } finally {
+      setCutting("");
     }
   }
 
@@ -220,6 +347,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
             ? "✨ The AI directs a mini movie for you: 3 or 4 creative shots with quick cuts."
             : `Style: ${MOTIONS.find((m) => m.id === motion)?.label}`}
       </p>
+      {imageFirst && <ChipRow title="Look" items={LOOKS} value={look} onChange={setLook} help={help} setHelp={setHelp} />}
       <details className="mt-2 text-sm">
         <summary className="cursor-pointer text-xs text-stone-500 underline">Advanced: choose the style and camera yourself</summary>
         <ChipRow title="Motion style" items={MOTIONS} value={motion} onChange={setMotion} help={help} setHelp={setHelp} />
@@ -265,6 +393,57 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
                   </li>
                 ))}
               </ol>
+              {imageFirst ? (
+                <div className="mt-4">
+                  {stills && (
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {stills.map((s, i) => (
+                        <div key={i} className="space-y-1">
+                          <div className="flex aspect-[9/16] items-center justify-center overflow-hidden rounded-xl bg-stone-200 text-center text-xs text-stone-500">
+                            {s.busy ? "Making still…" : s.image ? <img src={s.image} alt={`Shot ${i + 1} still`} className="h-full w-full object-cover" /> : s.error ?? ""}
+                          </div>
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-stone-500">Shot {i + 1}</span>
+                            <button type="button" onClick={() => redoStill(i)} disabled={s.busy || Boolean(cutting)} className="underline disabled:opacity-40">
+                              Redo
+                            </button>
+                          </div>
+                          {s.warning && <p className="text-xs text-amber-700">⚠️ Earring may differ: {s.warning}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="mt-3 text-xs text-stone-600">
+                    {!stills
+                      ? "Step 1: the AI makes one picture per shot with your real jewelry. Check them, redo any you don't like (free), then bring them to life."
+                      : "Edit a shot's text above and press Redo to change that still. When all look right, bring them to life."}
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {!stills ? (
+                      <button type="button" onClick={makeStills} className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white">
+                        🖼️ Make the stills (1 shoot)
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={animate}
+                          disabled={Boolean(cutting) || stills.some((s) => s.busy || !s.image)}
+                          className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-50"
+                        >
+                          {cutting || "🎬 Bring it to life (included)"}
+                        </button>
+                        <button type="button" onClick={makeStills} disabled={Boolean(cutting) || stills.some((s) => s.busy)} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
+                          Redo all stills
+                        </button>
+                      </>
+                    )}
+                    <button type="button" onClick={() => { setStills(null); makePlan(); }} disabled={planning || Boolean(cutting)} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
+                      {planning ? "Thinking…" : "New idea"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -278,6 +457,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
                   {planning ? "Thinking…" : "New idea"}
                 </button>
               </div>
+              )}
             </>
           )}
         </div>
@@ -321,6 +501,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
           </div>
 
           <div className="space-y-5 text-sm">
+            {current?.id.startsWith("movie-") ? (
+              <p className="text-xs text-stone-500">To change it, edit or redo a still above, then press Bring it to life again.</p>
+            ) : (
             <div className="space-y-2">
               <p className="font-medium">Revise</p>
               <div className="flex flex-wrap gap-2">
@@ -356,6 +539,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
                 {owner ? "Unlimited remakes (owner)." : left > 0 ? `${left} of ${INCLUDED_REGENERATIONS} video regenerations left.` : "No regenerations left on Basic. Plans add more."}
               </p>
             </div>
+            )}
 
             {musicMode !== "none" && (
               <div className="space-y-2">

@@ -35,10 +35,15 @@ async function fal(path: string, init?: RequestInit) {
 }
 
 /** Starts a clip from one shot (Kling makes 5 or 10 s; 8 s is trimmed at export). Returns the job id. */
-export async function submitVideo(imageUrl: string, prompt: string, seconds = 5): Promise<string> {
+export async function submitVideo(imageUrl: string, prompt: string, seconds = 5, negative?: string): Promise<string> {
   const json = await fal(VIDEO_MODEL, {
     method: "POST",
-    body: JSON.stringify({ prompt, image_url: imageUrl, duration: seconds > 5 ? "10" : "5" }),
+    body: JSON.stringify({
+      prompt,
+      image_url: imageUrl,
+      duration: seconds > 5 ? "10" : "5",
+      ...(negative ? { negative_prompt: negative, cfg_scale: 0.6 } : {}),
+    }),
   });
   return json.request_id as string;
 }

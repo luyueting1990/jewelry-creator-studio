@@ -105,8 +105,8 @@ export const newPiece = (type: JewelryType = "earring"): PieceDraft => ({
 });
 
 export function pieceReady(p: PieceDraft): boolean {
-  // Earrings need their size, unless the photos came from a product link (size is then optional).
-  return p.photos.length > 0 && (p.type !== "earring" || p.fromLink || (Number(p.lengthMm) > 0 && Number(p.widthMm) > 0));
+  // Size is optional: with it, the app keeps the earring true to size and checks it; without, it follows the photos.
+  return p.photos.length > 0;
 }
 
 async function dataUrlToFile(url: string, name: string): Promise<File> {
@@ -315,6 +315,9 @@ export function PiecesEditor({
                 </span>
               </span>
             </label>
+          )}
+          {p.type === "earring" && (
+            <p className="-mb-2 text-xs text-stone-500">Size (optional): helps keep the earring true to size.</p>
           )}
           {p.type === "earring" && (
             <div className="grid grid-cols-2 gap-3 sm:gap-4">

@@ -21,16 +21,42 @@ async function onWhite(dataUri: string, name: string): Promise<File> {
     i.onerror = fail;
     i.src = dataUri;
   });
-  const side = Math.round(Math.max(img.width, img.height) * 1.15);
-  const scale = Math.min(1, 1600 / side);
+  // Find the jewelry: the bounding box of the non-transparent pixels, so it fills the photo.
+  const probe = document.createElement("canvas");
+  probe.width = img.width;
+  probe.height = img.height;
+  const pctx = probe.getContext("2d")!;
+  pctx.drawImage(img, 0, 0);
+  const { data } = pctx.getImageData(0, 0, img.width, img.height);
+  let x0 = img.width, y0 = img.height, x1 = 0, y1 = 0;
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      if (data[(y * img.width + x) * 4 + 3] > 24) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 <= x0 || y1 <= y0) {
+    x0 = 0;
+    y0 = 0;
+    x1 = img.width - 1;
+    y1 = img.height - 1;
+  }
+  const bw = x1 - x0 + 1;
+  const bh = y1 - y0 + 1;
+  const side = Math.round(Math.max(bw, bh) * 1.2);
+  const out = Math.min(1600, Math.max(800, side)); // small cutouts are scaled up to a usable size
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = Math.round(side * scale);
+  canvas.width = canvas.height = out;
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const w = img.width * scale;
-  const h = img.height * scale;
-  ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+  ctx.fillRect(0, 0, out, out);
+  const scale = out / side;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, x0, y0, bw, bh, (out - bw * scale) / 2, (out - bh * scale) / 2, bw * scale, bh * scale);
   const blob = await new Promise<Blob>((ok) => canvas.toBlob((b) => ok(b!), "image/jpeg", 0.92));
   return new File([blob], name.replace(/\.\w+$/, "") + "-clean.jpg", { type: "image/jpeg" });
 }

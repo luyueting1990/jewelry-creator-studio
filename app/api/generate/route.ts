@@ -54,6 +54,7 @@ export async function POST(request: Request) {
     mismatched: type === "earring" && mismatchedIdx.has(i),
   }));
   const modelPhotos = files(form, "model");
+  const outfitPhotos = files(form, "outfit").slice(0, 4);
   const brief = BriefSchema.safeParse(JSON.parse(String(form.get("brief") ?? "null")));
   const scale = String(form.get("scale") ?? "");
   const modelDescription = String(form.get("modelDescription") ?? "").trim().slice(0, 500);
@@ -110,6 +111,13 @@ ${
         ? `The images labeled MODEL show the person: keep her face, hair and features recognizable, but use them only for the person. Ignore any jewelry she wears in them; replace it with the PIECE jewelry only.`
         : `The MODEL is an AI-generated person, not a real individual: ${modelDescription}.`
   }
+${
+    outfitPhotos.length
+      ? noModel
+        ? "The images labeled OUTFIT are clothing or shoes: style them into the scene as props next to the jewelry, matching their real colors and design. They are never jewelry."
+        : "The images labeled OUTFIT are the clothes and/or shoes the model wears: reproduce them faithfully (color, fabric, cut, details), shown where the framing allows. Ignore any jewelry in them."
+      : ""
+  }
 ${scale}
 ${stackingLine(pieces)}
 Lighting: ${b.lighting}. Framing: ${b.framing}. Pose: ${b.pose}. Background: ${b.background}.
@@ -122,6 +130,9 @@ No text, logos or watermarks.`;
       ? `PIECE ${i + 1} (mismatched earring pair: the two earrings are different designs; put one on each ear exactly as shown and never make them match; show both ears):`
       : `PIECE ${i + 1} (${p.type}):`;
     referenceParts.push({ text: label }, ...(await Promise.all(p.photos.map(fileToPart))));
+  }
+  if (outfitPhotos.length) {
+    referenceParts.push({ text: "OUTFIT:" }, ...(await Promise.all(outfitPhotos.map(fileToPart))));
   }
   if (!noModel && modelPhotos.length) {
     referenceParts.push({ text: "MODEL:" }, ...(await Promise.all(modelPhotos.map(fileToPart))));

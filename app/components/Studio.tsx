@@ -34,6 +34,7 @@ export function Studio() {
   const [sceneDescription, setSceneDescription] = useState("");
   const [refFiles, setRefFiles] = useState<File[]>([]);
   const [refLink, setRefLink] = useState("");
+  const [outfit, setOutfit] = useState<File[]>([]);
   const [storyline, setStoryline] = useState("");
   const [aspect, setAspect] = useState<"4:5" | "1:1" | "9:16">("4:5");
   const [musicMode, setMusicMode] = useState<"recommend" | "upload" | "none">("recommend");
@@ -104,6 +105,7 @@ export function Studio() {
       form.set("noModel", "1");
       form.set("sceneDescription", sceneDescription);
     }
+    outfit.forEach((f) => form.append("outfit", f));
     form.set("brief", JSON.stringify(brief));
     form.set("scale", scale);
     form.set("aspect", aspect);
@@ -290,6 +292,17 @@ export function Studio() {
           accept="image/*,video/*"
           files={refFiles}
           onChange={setRefFiles}
+        />
+        <PhotoPicker
+          label="Outfit, optional: clothes or shoes"
+          hint={
+            modelMode === "none"
+              ? "Up to 4 photos. With no model, they're styled into the scene next to the jewelry."
+              : "Up to 4 photos of a top, dress, jacket or shoes. The model wears them in the shots."
+          }
+          max={4}
+          files={outfit}
+          onChange={setOutfit}
         />
         <label className="block text-sm font-medium">
           Storyline for the video <span className="font-normal text-stone-500">(optional with a reference, or use it on its own)</span>

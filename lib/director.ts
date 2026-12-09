@@ -38,13 +38,13 @@ Look and feel to keep: lighting ${opts.brief.lighting}; background ${opts.brief.
 Rules: ONE consistent look for the whole film: the same location, the same light and color grade (${opts.brief.lighting}; palette ${opts.brief.palette.join(", ")}), the same outfit and hair in every shot, and the concept sentence must describe exactly that look. No graphics, cursors, text, overlays, particles or visual effects of any kind: only real camera work on a real scene. The model is alive and fluid like a real fashion film: in every shot she moves continuously through more than one natural action (turns, walks, touches her hair, looks to camera, laughs, spins), never just one stiff movement, and the camera moves with her. 3 or 4 shots with hard cuts, timed to fill exactly ${opts.seconds} seconds. Every shot has a different camera angle and a different, specific action, and at least one shot is surprising. The jewelry is the hero in every shot and must stay exactly as in the photos; never add other jewelry. No text on screen.
 Ideas you may use, remix or ignore:
 ${ideas}
-Return JSON {"concept": "one short catchy sentence naming the idea", "script": "Shot 1 (0-2s): ... Cut to Shot 2 (2-4s): ... (each shot: camera angle and lens, camera move, exact action, light)", "look": "one sentence fixing the location, light, color grade, outfit and hair shared by every shot", "shots": [{"prompt": "the same shot as a standalone cinematographer brief: angle and lens, camera move, the model's continuous actions; call the jewelry 'the jewelry'", "seconds": 2}]} where the shots' seconds add up to exactly ${opts.seconds}.`,
+Return JSON {"concept": "one short catchy sentence naming the idea", "script": "Shot 1 (0-2s): ... Cut to Shot 2 (2-4s): ... (each shot: camera angle and lens, camera move, exact action, light)", "look": "one sentence fixing the location, light, color grade, outfit and hair shared by every shot", "shots": [{"prompt": "the same shot as a short standalone cinematographer brief, at most 200 characters: angle and lens, camera move, the model's continuous actions; call the jewelry 'the jewelry'", "seconds": 2}]} where the shots' seconds add up to exactly ${opts.seconds}.`,
     },
   ])) as { concept?: string; script?: string; look?: string; shots?: { prompt?: string; seconds?: number }[] };
-  const look = String(json.look ?? "").slice(0, 300);
+  void json.look; // the shared look is carried by the brief's lighting in every shot
   const shots = (json.shots ?? [])
     // Every shot carries the shared look, so the cuts feel like one film.
-    .map((x) => ({ prompt: `${String(x.prompt ?? "").slice(0, 500)}${look ? ` Look: ${look}` : ""}`, seconds: Math.max(1, Math.round(Number(x.seconds) || 2)) }))
+    .map((x) => ({ prompt: String(x.prompt ?? "").slice(0, 300), seconds: Math.max(1, Math.round(Number(x.seconds) || 2)) }))
     .filter((x) => x.prompt)
     .slice(0, 4);
   return { concept: String(json.concept ?? "").slice(0, 200), script: String(json.script ?? "").slice(0, 1500), shots };

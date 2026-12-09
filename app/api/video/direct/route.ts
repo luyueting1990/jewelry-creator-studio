@@ -157,18 +157,18 @@ export async function POST(request: Request) {
       const tags = elementUrls.map((_, i) => `@Element${i + 1}`).join(" and ");
       const falId = await submitReferenceVideo({
         // Multi-shot sends only the shot prompts, so everything that must hold in every shot goes in the rules.
+        // Kling allows 512 characters per shot, so the rules that every shot keeps are short.
         rules: [
-          `The jewelry is ${tags}: keep it exactly as in its reference images (same shape, lines, color, size), never redesigned, with nothing drawn on or over it. Ignore any person shown in the jewelry references; they are only for the jewelry.`,
+          `${tags} exact as referenced, unchanged.`,
           noModel
-            ? `No people.${scene ? ` Setting: ${scene}.` : ""}`
+            ? "No people."
             : images.length
-              ? `The model is the person in @Image1, exactly the same face, hair and makeup in every shot${modelDescription ? ` (${modelDescription})` : ""}.`
+              ? "Model: @Image1, same face and hair every shot."
               : modelDescription
-                ? `The model, the same person in every shot: ${modelDescription}.`
+                ? `Model, same every shot: ${modelDescription.slice(0, 110)}.`
                 : "",
-          files(form, "outfit").length && !noModel ? "She wears the outfit from the outfit photos." : "",
-          `Light and color, the same in every shot: ${b.lighting}; palette ${b.palette.join(", ")}; mood ${b.mood}.`,
-          "Photorealistic fashion film, natural colors, no graphics or effects.",
+          `Look: ${b.lighting.slice(0, 70)}.`,
+          "Photoreal, no effects.",
         ]
           .filter(Boolean)
           .join(" "),

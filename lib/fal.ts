@@ -72,7 +72,8 @@ export async function submitReferenceVideo(opts: {
   const images = (opts.images ?? []).slice(0, 1);
   const elements = opts.elements.slice(0, 4 - images.length);
   const body: Record<string, unknown> = {
-    elements: elements.map((e) => ({ frontal_image_url: e.frontal, reference_image_urls: e.refs.slice(0, 2) })),
+    // Kling needs at least one reference image beside the frontal one.
+    elements: elements.map((e) => ({ frontal_image_url: e.frontal, reference_image_urls: e.refs.length ? e.refs.slice(0, 2) : [e.frontal] })),
     duration: String(Math.min(15, Math.max(3, opts.seconds))),
     aspect_ratio: "9:16",
     generate_audio: false,
@@ -86,7 +87,9 @@ export async function submitReferenceVideo(opts: {
     body.multi_prompt = opts.shots.map((x, i, all) => {
       const len = i === all.length - 1 ? Math.max(1, opts.seconds - used) : Math.max(1, Math.round((x.seconds * opts.seconds) / total));
       used += len;
-      return { prompt: `${opts.rules ?? ""} ${x.prompt}`.trim().slice(0, 2500), duration: String(len) };
+      // Kling allows 512 characters per shot: the rules come first, the shot fills the rest.
+      const rules = (opts.rules ?? "").slice(0, 300);
+      return { prompt: `${rules} ${x.prompt}`.trim().slice(0, 510), duration: String(len) };
     });
   } else {
     body.prompt = `${opts.rules ?? ""} ${opts.prompt}`.trim().slice(0, 2500);

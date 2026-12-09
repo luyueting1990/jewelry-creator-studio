@@ -123,7 +123,7 @@ export function Studio() {
 
   function shotForm(): FormData {
     const form = new FormData();
-    pieces.forEach((p, i) => p.photos.forEach((f) => form.append(`product${i}`, f)));
+    pieces.forEach((p, i) => p.photos.slice(0, 4).forEach((f) => form.append(`product${i}`, f)));
     form.set("types", JSON.stringify(pieces.map((p) => p.type)));
     form.set("mismatched", JSON.stringify(pieces.flatMap((p, i) => (p.mismatched ? [i] : []))));
     if (modelMode === "photos") model.forEach((f) => form.append("model", f));

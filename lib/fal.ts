@@ -18,7 +18,19 @@ async function fal(path: string, init?: RequestInit) {
     headers: { Authorization: `Key ${key}`, "Content-Type": "application/json", ...init?.headers },
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.detail ?? json.error ?? `fal.ai error ${res.status}`);
+  if (!res.ok) {
+    const d = json.detail ?? json.error;
+    // Validation errors come as a list of { loc, msg }: make them readable.
+    const msg = Array.isArray(d)
+      ? d.map((x: { loc?: unknown[]; msg?: string }) => `${(x.loc ?? []).slice(1).join(".")}: ${x.msg ?? ""}`).join("; ")
+      : typeof d === "string"
+        ? d
+        : d
+          ? JSON.stringify(d)
+          : `fal.ai error ${res.status}`;
+    console.error("fal error", res.status, msg);
+    throw new Error(msg);
+  }
   return json;
 }
 

@@ -61,7 +61,7 @@ export async function POST(request: Request) {
     if (d) blueprints.push(`PIECE ${i + 1} exact design: ${d}`);
   }
   const anchor = files(form, "anchor")[0];
-  if (anchor) parts.push({ text: "ANCHOR: an earlier still of this same film. Keep the same model (face, hair, makeup), outfit, location, light and color grade:" }, await fileToPart(anchor));
+  if (anchor) parts.push({ text: "ANCHOR: another still of this same film. Copy ONLY the model's identity (face, hair, makeup), the outfit, the backdrop and the color grade. Do NOT copy its framing, camera distance, angle or pose: this shot must look clearly different, framed exactly as the Shot says:" }, await fileToPart(anchor));
   const model = noModel ? [] : files(form, "model").slice(0, 1);
   if (model.length) parts.push({ text: "MODEL: use only this person's face, hair and look (ignore any jewelry she wears):" }, await fileToPart(model[0]));
   const outfit = files(form, "outfit").slice(0, 1);
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
   const wearing = listPieces(types.data.map((type) => ({ type })));
   const prompt = [
     `The opening frame of one shot in a vertical 9:16 jewelry fashion film${concept ? ` ("${concept}")` : ""}. A real, photorealistic photo, shot on a high-end cinema camera, tack-sharp.`,
-    `Shot: ${shot}`,
+    `Shot (follow its shot size, lens, angle and action exactly; a wide shot shows her full body or at least from the knees up, a macro fills the frame with the ear and earring): ${shot}`,
     noModel
       ? `No person: ${wearing} styled in the scene${scene ? `. Setting: ${scene}` : ""}.`
       : `A model wearing ${wearing}.${!model.length && !anchor && modelDescription ? ` The model is an AI-generated person: ${modelDescription}.` : ""}`,
@@ -78,6 +78,7 @@ export async function POST(request: Request) {
     "The PIECE jewelry is the hero: reproduce it exactly as in its photos (silhouette, every line and opening, colors, metal, proportions) and render it crisp with clean, smooth edges and correct real-world size. It is the only jewelry in the frame.",
     ...blueprints,
     "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
+    noModel ? "" : "Earrings are always worn on her ears (both ears if visible), hanging from the earlobe at true size, never held in the hand or floating.",
     "Natural skin texture, natural hands. The pose is mid-movement (caught in motion), not a stiff posed portrait. No text, logos, graphics or effects.",
     fix ? `Change requested by the user: ${fix}.` : "",
   ]

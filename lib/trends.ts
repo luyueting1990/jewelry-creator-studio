@@ -20,7 +20,9 @@ export function trendToStoryline(t: Trend): string {
 
 /** Real links to see examples: hashtag pages and searches (never AI-invented post URLs). */
 export function exampleLinks(t: Trend): { label: string; url: string }[] {
-  const q = encodeURIComponent(t.search || t.name);
+  // Trend names are catchy, not searchable; use the search phrase and keep it about jewelry.
+  const base = (t.search || t.hook || t.name).replace(/["“”]/g, "").slice(0, 60);
+  const q = encodeURIComponent(/jewel|earring|ring|necklace|bracelet|charm|chain/i.test(base) ? base : `${base} jewelry`);
   const tags = (t.hashtags ?? []).map((h) => h.replace(/^#/, "").replace(/[^\w]/g, "")).filter(Boolean);
   return [
     { label: "See examples on TikTok", url: `https://www.tiktok.com/search/video?q=${q}` },

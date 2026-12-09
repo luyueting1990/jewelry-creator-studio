@@ -302,7 +302,7 @@ export function Studio() {
         </label>
       </Section>
 
-      <Section n={4} title="Music (for the video)">
+      <Section n={4} title="Music (optional, for videos only)">
         <div className="inline-flex rounded-full border border-stone-300 p-1 text-sm" role="tablist">
           {(
             [
@@ -324,7 +324,9 @@ export function Studio() {
           ))}
         </div>
         {musicMode === "recommend" && (
-          <p className="text-sm text-stone-600">The shot brief suggests a style, tempo and search phrases that match the mood.</p>
+          <p className="text-sm text-stone-600">
+            Skip this if you only want photos. For videos, the shot brief suggests a style, tempo and tracks that match the mood.
+          </p>
         )}
         {musicMode === "upload" && (
           <>

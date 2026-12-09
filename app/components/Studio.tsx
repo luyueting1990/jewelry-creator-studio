@@ -37,6 +37,16 @@ export function Studio() {
   const [refFiles, setRefFiles] = useState<File[]>([]);
   const [refLink, setRefLink] = useState("");
   const [outfit, setOutfit] = useState<File[]>([]);
+  const [trendName, setTrendName] = useState(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      const n = localStorage.getItem("npb-apply-trend-name");
+      if (n) localStorage.removeItem("npb-apply-trend-name");
+      return n ?? "";
+    } catch {
+      return "";
+    }
+  });
   const [storyline, setStoryline] = useState(() => {
     // Arriving from Trends with "Make my version": the trend becomes the storyline.
     if (typeof window === "undefined") return "";
@@ -49,7 +59,7 @@ export function Studio() {
     }
   });
   const [aspect, setAspect] = useState<"4:5" | "1:1" | "9:16">("4:5");
-  const [makeMode, setMakeMode] = useState<"photos" | "video">("photos");
+  const [makeMode, setMakeMode] = useState<"photos" | "video">(() => (trendName ? "video" : "photos"));
   const [count, setCount] = useState<1 | 2 | 4>(4);
   const [shootPass, setShootPass] = useState("");
   const [photoAngle, setPhotoAngle] = useState("auto");
@@ -249,7 +259,22 @@ export function Studio() {
   }
 
   return (
-    <div className="space-y-6">
+    <div id="studio" className="scroll-mt-4 space-y-6">
+      {trendName && (
+        <div className="rounded-2xl border border-black bg-nwb-pink/40 p-4 text-sm">
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-semibold">✨ Trend loaded: {trendName}</p>
+            <button type="button" onClick={() => setTrendName("")} aria-label="Dismiss" className="text-stone-500">
+              ×
+            </button>
+          </div>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-stone-700">
+            <li>Add your jewelry in step 1 (and a model in step 2 if you like).</li>
+            <li>The trend&apos;s shot plan is already in step 3, Storyline. Edit it if you want.</li>
+            <li>Tap Create shot brief, then Make the video. Video is already selected.</li>
+          </ol>
+        </div>
+      )}
       <Section n={1} title="The jewelry">
         <PiecesEditor pieces={pieces} onChange={setPieces} />
       </Section>

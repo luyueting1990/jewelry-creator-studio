@@ -44,7 +44,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </span>
             <span className="block font-display text-[11px] italic text-stone-500 sm:text-xs">✦ AI content studio for jewelry brands</span>
           </Link>
-          <AccountMenu />
+          <div className="flex shrink-0 items-center gap-2">
+            <Link href="/trends" className="rounded-full border border-black px-3 py-1.5 text-xs font-medium hover:bg-stone-100">
+              ✨ Trends
+            </Link>
+            <AccountMenu />
+          </div>
         </header>
         {children}
         <footer className="mx-auto mt-auto flex w-full max-w-3xl flex-col items-center gap-2 px-4 pb-10 pt-8 text-center text-xs text-stone-500 sm:px-6">

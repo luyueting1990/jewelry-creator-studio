@@ -61,8 +61,9 @@ export default function TrendsPage() {
   function use(t: Trend) {
     try {
       localStorage.setItem("npb-apply-trend", trendToStoryline(t));
+      localStorage.setItem("npb-apply-trend-name", t.name);
     } catch {}
-    router.push("/?trend=1");
+    router.push("/#studio");
   }
 
   function save(t: Trend, source: string) {

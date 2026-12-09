@@ -10,6 +10,7 @@ export function AccountMenu() {
   const [email, setEmail] = useState<string | null | undefined>(undefined);
   const [balance, setBalance] = useState<number | null>(null);
   const [buying, setBuying] = useState(false);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -52,22 +53,46 @@ export function AccountMenu() {
     );
   }
   return (
-    <div className="flex flex-wrap items-center justify-end gap-3 text-sm">
-      {balance !== null && (
-        <span className="rounded-full border border-black px-3 py-1 text-xs font-semibold">
-          {balance} {balance === 1 ? "shoot" : "shoots"} left
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex items-center gap-2 rounded-full border border-black px-3 py-1.5 text-sm font-medium hover:bg-stone-50"
+      >
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-black text-xs font-black uppercase text-white">
+          {email.slice(0, 1)}
         </span>
+        {balance !== null && (
+          <span>
+            {balance} {balance === 1 ? "shoot" : "shoots"}
+          </span>
+        )}
+        <span aria-hidden="true" className="text-xs">▾</span>
+      </button>
+      {open && (
+        <div className="absolute right-0 z-40 mt-2 w-64 rounded-2xl border border-black/10 bg-white p-2 text-sm shadow-lg">
+          <p className="truncate px-3 py-2 text-xs text-stone-500">{email}</p>
+          <p className="px-3 pb-2">
+            <strong>{balance ?? "–"}</strong> {balance === 1 ? "shoot" : "shoots"} left
+            <span className="block text-xs text-stone-500">1 shoot = 4 photos or 1 video</span>
+          </p>
+          <button
+            type="button"
+            onClick={buy}
+            disabled={buying}
+            className="mb-1 w-full rounded-full bg-black px-3 py-2 text-left font-medium text-white disabled:opacity-40"
+          >
+            {buying ? "Opening checkout…" : "Buy 5 more shoots · $5"}
+          </button>
+          <Link href="/library" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 hover:bg-stone-100">
+            My shoots
+          </Link>
+          <button type="button" onClick={() => supabase.auth.signOut()} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-stone-100">
+            Sign out
+          </button>
+        </div>
       )}
-      <button type="button" onClick={buy} disabled={buying} className="rounded-full bg-black px-3 py-1 text-xs font-medium text-white disabled:opacity-40">
-        {buying ? "Opening…" : "Buy 5 for $5"}
-      </button>
-      <Link href="/library" className="font-medium underline">
-        My shoots
-      </Link>
-      <span className="hidden text-stone-500 sm:inline">{email}</span>
-      <button type="button" onClick={() => supabase.auth.signOut()} className="text-stone-500 underline hover:text-black">
-        Sign out
-      </button>
     </div>
   );
 }

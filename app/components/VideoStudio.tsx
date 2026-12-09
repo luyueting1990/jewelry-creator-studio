@@ -30,6 +30,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
   const [making, setMaking] = useState(false);
   const [motion, setMotion] = useState<string>("push");
   const [pass, setPass] = useState(paidPass ?? "");
+  const [help, setHelp] = useState<string | null>(null);
   const [revision, setRevision] = useState("");
   const [resolution, setResolution] = useState<Resolution>("2k");
   const [track, setTrack] = useState<File[]>(musicFile ? [musicFile] : []);
@@ -132,17 +133,30 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
         <p className="text-sm font-medium">Motion style</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {MOTIONS.map((m) => (
-            <button
+            <span
               key={m.id}
-              type="button"
-              onClick={() => setMotion(m.id)}
-              aria-pressed={motion === m.id}
-              className={`rounded-full border px-3 py-1.5 text-xs ${motion === m.id ? "border-black bg-black text-white" : "border-stone-300 hover:border-black"}`}
+              className={`inline-flex items-center rounded-full border text-xs ${motion === m.id ? "border-black bg-black text-white" : "border-stone-300 hover:border-black"}`}
             >
-              {m.label}
-            </button>
+              <button type="button" onClick={() => setMotion(m.id)} aria-pressed={motion === m.id} className="py-1.5 pl-3 pr-1.5">
+                {m.label}
+              </button>
+              <button
+                type="button"
+                onClick={() => setHelp(help === m.id ? null : m.id)}
+                aria-label={`What is ${m.label}?`}
+                aria-expanded={help === m.id}
+                className={`mr-1 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold ${motion === m.id ? "bg-white/20" : "bg-stone-100 text-stone-600"}`}
+              >
+                ?
+              </button>
+            </span>
           ))}
         </div>
+        {help && (
+          <p className="mt-2 rounded-lg bg-stone-100 px-3 py-2 text-xs text-stone-700">
+            <span className="font-medium">{MOTIONS.find((m) => m.id === help)?.label}:</span> {MOTIONS.find((m) => m.id === help)?.help}
+          </p>
+        )}
         {versions.length > 0 && <p className="mt-1 text-xs text-stone-500">Pick a new style, then Regenerate to try it.</p>}
       </div>
 

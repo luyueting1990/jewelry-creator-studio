@@ -31,7 +31,7 @@ export async function makeGeminiVideo(imageDataUrl: string, prompt: string): Pro
       ],
       response_format: { type: "video", aspect_ratio: "9:16", delivery: "uri" },
       background: false,
-      store: false,
+      store: true, // required by Gemini for URI delivery
       stream: false,
     }),
   });

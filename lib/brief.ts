@@ -42,9 +42,10 @@ export const JEWELRY: Record<
     framing: "Tight three-quarter profile close-up, ear and jawline in focus",
     pose: "Head tilted slightly down, hair tucked behind the ear, chin relaxed",
     variations: [
-      "slightly wider framing that still shows the ear clearly.",
-      "the model turns a little more toward the camera.",
-      "closer crop with the earring as the hero.",
+      "tight side-profile macro of the ear, earring filling a third of the frame, soft daylight from the side.",
+      "front-facing beauty portrait, model looking straight into the camera, both ears visible, clean studio light.",
+      "candid lifestyle moment from a three-quarter back angle: model glancing over her shoulder outdoors, warm golden-hour light, background softly blurred.",
+      "playful styled shot: hand lifting the hair away from the ear, bold flash lighting with a colored backdrop and crisp shadows.",
     ],
   },
   ring: {
@@ -54,9 +55,10 @@ export const JEWELRY: Record<
     framing: "Close-up of the hand, ring finger in sharp focus, face softly out of focus behind",
     pose: "Hand resting lightly near the collarbone, fingers relaxed and slightly spread",
     variations: [
-      "slightly wider framing that shows the hand near the face.",
-      "a different natural hand gesture.",
-      "macro crop with the ring as the hero.",
+      "macro close-up of the ring finger from above, ring filling a third of the frame, soft daylight.",
+      "hand resting near the face in a front-facing beauty portrait, clean studio light.",
+      "candid lifestyle moment: hand holding a coffee cup or flower outdoors, warm golden-hour light, background blurred.",
+      "playful styled shot: hand pressed against a colored backdrop, bold flash with crisp shadows.",
     ],
   },
   bracelet: {
@@ -66,9 +68,10 @@ export const JEWELRY: Record<
     framing: "Close-up of the wrist and forearm, bracelet in sharp focus",
     pose: "Arm bent, wrist turned slightly toward the camera, hand relaxed",
     variations: [
-      "wider framing that shows the arm and part of the outfit.",
-      "the wrist rests on the chin or touches the hair.",
-      "macro crop with the bracelet as the hero.",
+      "macro close-up of the wrist from the side, bracelet filling a third of the frame, soft daylight.",
+      "half-body portrait with the wrist raised near the chin, model looking into the camera, clean studio light.",
+      "candid lifestyle moment: arm in motion adjusting a sleeve or bag strap outdoors, warm golden-hour light, background blurred.",
+      "playful styled shot: arm stretched across a colored backdrop, bold flash with crisp shadows.",
     ],
   },
   necklace: {
@@ -78,9 +81,10 @@ export const JEWELRY: Record<
     framing: "Chest-up portrait, neckline and collarbone in sharp focus",
     pose: "Shoulders relaxed, chin lifted slightly, hair pushed back off the neck",
     variations: [
-      "wider framing that shows the outfit's neckline.",
-      "the model turns her shoulders a little to the side.",
-      "close crop on the pendant or chain as the hero.",
+      "close crop of the collarbone and pendant from straight on, soft daylight.",
+      "chest-up beauty portrait, model looking straight into the camera, clean studio light.",
+      "candid lifestyle moment from the side, model laughing and looking away outdoors, warm golden-hour light, background blurred.",
+      "playful styled shot: hand touching the necklace, bold flash against a colored backdrop with crisp shadows.",
     ],
   },
 };

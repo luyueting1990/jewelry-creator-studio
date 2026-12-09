@@ -22,6 +22,40 @@ type Props = {
   aspect?: "4:5" | "1:1" | "9:16";
 };
 
+/** Saves a shot as a JPG. On phones it opens the share sheet so "Save Image" puts it in Photos. */
+async function saveJpg(url: string, name: string) {
+  const blob = await fetch(url).then((r) => r.blob());
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("no canvas");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0);
+  const jpg = await new Promise<Blob>((ok, fail) =>
+    canvas.toBlob((b) => (b ? ok(b) : fail(new Error("jpg failed"))), "image/jpeg", 0.92),
+  );
+  const file = new File([jpg], name, { type: "image/jpeg" });
+  const touch = window.matchMedia("(pointer: coarse)").matches;
+  if (touch && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (e) {
+      if ((e as Error).name === "AbortError") return;
+    }
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(jpg);
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
 const ASPECT_CLASS = { "4:5": "aspect-[4/5]", "1:1": "aspect-square", "9:16": "aspect-[9/16]" } as const;
 
 export function ShotCard({ n, versions, checks, busy, disabled, onRegenerate, onIdeas, onVideo, isVideoShot, aspect = "4:5" }: Props) {
@@ -104,9 +138,16 @@ export function ShotCard({ n, versions, checks, busy, disabled, onRegenerate, on
             {isVideoShot ? "In the video ▶" : "Make video ▶"}
           </button>
           {shot.url && (
-            <a href={shot.url} download={`jewelry-creator-studio-shot-${n}-v${view + 1}.png`} className="underline">
-              Download
-            </a>
+            <button
+              type="button"
+              onClick={() => {
+                const url = shot.url!;
+                saveJpg(url, `jewelry-creator-studio-shot-${n}-v${view + 1}.jpg`).catch(() => window.open(url, "_blank"));
+              }}
+              className="underline"
+            >
+              Save JPG
+            </button>
           )}
           </span>
         </div>

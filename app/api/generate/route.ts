@@ -11,15 +11,17 @@ const MAX_PHOTOS_PER_PIECE = 4;
 const MAX_PRODUCT_PHOTOS = 12; // keeps the image request small enough to stay accurate
 
 const COMBO_VARIATIONS = [
-  "wider framing that shows every piece and part of the outfit.",
-  "the model turns a little more toward the camera.",
-  "closer crop where the pieces overlap, such as a hand near the ear or neck.",
+  "close crop where the pieces meet, such as a hand near the ear or neck, soft daylight.",
+  "front-facing half-body portrait, model looking into the camera, every piece visible, clean studio light.",
+  "candid lifestyle moment outdoors from a three-quarter angle, warm golden-hour light, background blurred.",
+  "playful styled shot with bold flash against a colored backdrop and crisp shadows.",
 ];
 
 const STILL_VARIATIONS = [
-  "a top-down flat lay.",
-  "the pieces on a stand or display at eye level.",
-  "a macro close-up of the most detailed piece.",
+  "the setting as described, at eye level.",
+  "a top-down flat lay with a few styled props.",
+  "the pieces on a stand or sculptural display, dramatic side light and long shadows.",
+  "a macro close-up of the most detailed piece, shallow depth of field.",
 ];
 
 function files(form: FormData, key: string): File[] {
@@ -130,7 +132,10 @@ No text, logos or watermarks.`;
     : pieces.length === 1
       ? JEWELRY[pieces[0].type].variations
       : COMBO_VARIATIONS;
-  const variations = ["as described.", ...extra].map((v, i) => `Variation ${i + 1}: ${v}`);
+  const variations = extra.map(
+    (v, i) =>
+      `This is shot ${i + 1} of 4 in a set, and each shot must look clearly different (camera angle, crop, pose, light and setting). Shot direction, which overrides the framing, pose and lighting above: ${v} Keep the jewelry exactly the same.`,
+  );
 
   const slots = only === null ? [...Array(SHOT_COUNT).keys()] : [only];
   const change = revision ? `\nRevision requested by the user, apply it while keeping everything else: ${revision}` : "";

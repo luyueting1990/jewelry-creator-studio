@@ -60,7 +60,7 @@ export function Studio() {
   });
   const [aspect, setAspect] = useState<"4:5" | "1:1" | "9:16">("4:5");
   const [makeMode, setMakeMode] = useState<"photos" | "video">(() => (trendName ? "video" : "photos"));
-  const [count, setCount] = useState<1 | 2 | 4>(4);
+  const [count, setCount] = useState<1 | 2 | 4>(1);
   const [shootPass, setShootPass] = useState("");
   const [photoAngle, setPhotoAngle] = useState("auto");
   const [angleHelp, setAngleHelp] = useState<string | null>(null);

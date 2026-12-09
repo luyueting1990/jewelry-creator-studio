@@ -183,8 +183,9 @@ No text, logos or watermarks.`;
     ];
     const first = await generateImage(parts(""), aspect);
     // Check the jewelry against the product photos; redraw once with the exact mistakes if it drifted.
-    const verdict = await checkJewelryMatch(allProductParts, first).catch(() => ({ match: true, problems: "" }));
-    if (verdict.match) return first;
+    const verdict = await checkJewelryMatch(allProductParts, first).catch(() => ({ match: true, major: false, problems: "" }));
+    // Redraw only for a clearly different design: small drift isn't worth paying for a second image.
+    if (verdict.match || !verdict.major) return first;
     // Edit the first photo rather than starting over, so only the jewelry changes.
     return generateImage(
       [

@@ -26,6 +26,8 @@ const display = Bodoni_Moda({
 export const metadata: Metadata = {
   title: "Jewelry Creator Studio",
   description: "An AI content creator customized for your jewelry brand: on-brand photos and videos that keep every real piece exactly as it is.",
+  appleWebApp: { capable: true, title: "Jewelry Studio", statusBarStyle: "default" },
+  icons: { apple: "/icons/apple-touch-icon.png" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

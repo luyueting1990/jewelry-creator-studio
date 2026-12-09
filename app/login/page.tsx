@@ -31,7 +31,7 @@ export default function Login() {
       );
       return;
     }
-    if (data.session) router.push("/library");
+    if (data.session) router.push("/");
     else setMessage("Account created. Check your email to confirm it, then sign in.");
   }
 

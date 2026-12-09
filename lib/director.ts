@@ -1,6 +1,7 @@
 import type { Brief } from "./brief";
 import { generateJson, type Part } from "./gemini";
 import { MOTIONS } from "./motion";
+import { weeklyTrends } from "./weekly-trends";
 
 /**
  * The AI creative director: invents a bold, specific, multi-shot concept for the video,
@@ -16,13 +17,20 @@ export async function directVideo(opts: {
   revision?: string;
   photos?: Part[];
 }): Promise<{ concept: string; script: string }> {
+  // With no storyline from the user, ride one of this week's trends so the video feels current.
+  let trendLine = "";
+  if (!opts.storyline) {
+    const weekly = await weeklyTrends().catch(() => null);
+    const pick = weekly?.trends[Math.floor(Math.random() * weekly.trends.length)];
+    if (pick) trendLine = ` Base it on this format trending on Reels right now, "${pick.name}": hook ${pick.hook}; moves ${pick.moves}.`;
+  }
   const ideas = MOTIONS.filter((m) => m.prompt).map((m) => `${m.label}: ${m.prompt}`).join("\n");
   const json = (await generateJson([
     ...(opts.photos ?? []),
     {
       text: `You are the creative director of a bold, award-winning jewelry brand campaign for Instagram Reels (think Kive, Jacquemus, Bottega ads: wide-angle lenses close to the model, sculptural poses, hands reaching toward the lens, macro details, playful graphic moments like a pixel cursor clicking the jewelry, fast confident cuts).
 Write an original ${opts.seconds}-second vertical video concept for ${opts.noModel ? `${opts.wearing}, with no person` : `a model wearing ${opts.wearing}`}.
-Look and feel to keep: lighting ${opts.brief.lighting}; background ${opts.brief.background}; palette ${opts.brief.palette.join(", ")}; mood ${opts.brief.mood}.${opts.brief.camera && opts.brief.camera !== "static" ? ` The user's reference moves like this: ${opts.brief.camera}.` : ""}${opts.storyline ? ` The user's storyline: ${opts.storyline}.` : ""}${opts.revision ? ` The user asked to change: ${opts.revision}.` : ""}
+Look and feel to keep: lighting ${opts.brief.lighting}; background ${opts.brief.background}; palette ${opts.brief.palette.join(", ")}; mood ${opts.brief.mood}.${opts.brief.camera && opts.brief.camera !== "static" ? ` The user's reference moves like this: ${opts.brief.camera}.` : ""}${opts.storyline ? ` The user's storyline: ${opts.storyline}.` : ""}${opts.revision ? ` The user asked to change: ${opts.revision}.` : ""}${trendLine}
 Rules: 3 or 4 shots with hard cuts, timed to fill exactly ${opts.seconds} seconds. Every shot has a different camera angle and a different, specific action, and at least one shot is surprising. The jewelry is the hero in every shot and must stay exactly as in the photos; never add other jewelry. No text on screen.
 Ideas you may use, remix or ignore:
 ${ideas}

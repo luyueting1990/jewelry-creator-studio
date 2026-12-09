@@ -78,6 +78,28 @@ export async function checkJewelryMatch(
   return { match: json.match !== false, problems: String(json.problems ?? "").slice(0, 400) };
 }
 
+/** Asks the text model a question it answers with Google Search, returning plain text and source links. */
+export async function searchGrounded(prompt: string): Promise<{ text: string; sources: { title: string; url: string }[] }> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("GEMINI_API_KEY is not set");
+  const res = await fetch(`${API}/${TEXT_MODEL}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.6 } }),
+  });
+  type Grounded = GeminiResponse & {
+    candidates?: { groundingMetadata?: { groundingChunks?: { web?: { uri?: string; title?: string } }[] } }[];
+  };
+  const json = (await res.json()) as Grounded;
+  if (!res.ok) throw new Error(json.error?.message ?? `Gemini error ${res.status}`);
+  const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+  const sources = (json.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [])
+    .map((c) => ({ title: c.web?.title ?? "", url: c.web?.uri ?? "" }))
+    .filter((s) => s.url)
+    .slice(0, 6);
+  return { text, sources };
+}
+
 /** Asks the image model for one image and returns it as a data URL. */
 export const ASPECT_RATIOS = ["4:5", "1:1", "9:16"] as const;
 export type AspectRatio = (typeof ASPECT_RATIOS)[number];

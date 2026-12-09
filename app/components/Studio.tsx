@@ -37,7 +37,17 @@ export function Studio() {
   const [refFiles, setRefFiles] = useState<File[]>([]);
   const [refLink, setRefLink] = useState("");
   const [outfit, setOutfit] = useState<File[]>([]);
-  const [storyline, setStoryline] = useState("");
+  const [storyline, setStoryline] = useState(() => {
+    // Arriving from Trends with "Make my version": the trend becomes the storyline.
+    if (typeof window === "undefined") return "";
+    try {
+      const t = localStorage.getItem("npb-apply-trend");
+      if (t) localStorage.removeItem("npb-apply-trend");
+      return t ?? "";
+    } catch {
+      return "";
+    }
+  });
   const [aspect, setAspect] = useState<"4:5" | "1:1" | "9:16">("4:5");
   const [makeMode, setMakeMode] = useState<"photos" | "video">("photos");
   const [count, setCount] = useState<1 | 2 | 4>(4);

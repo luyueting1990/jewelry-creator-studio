@@ -87,6 +87,9 @@ export function AccountMenu() {
           >
             Buy more shoots
           </Link>
+          <Link href="/trends" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 hover:bg-stone-100">
+            ✨ Trends
+          </Link>
           <Link href="/library" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 hover:bg-stone-100">
             My shoots
           </Link>

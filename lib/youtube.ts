@@ -50,6 +50,8 @@ export async function trendExamples(query: string, minViews = 10_000): Promise<E
       url: `https://www.youtube.com/shorts/${i.id}`,
     }))
     .filter((e) => e.views >= minViews)
+    // Keep only videos that are actually about jewelry (search engines drift: bunnies, makeup, pranks).
+    .filter((e) => /jewel|earring|ring|necklace|bracelet|charm|chain|pendant|hoop|stud|piercing|gold|silver|stack/i.test(e.title))
     .sort((a, b) => b.views - a.views)
     .slice(0, 3);
   cache.set(query, { at: Date.now(), list });

@@ -37,6 +37,9 @@ export function Studio() {
   const [outfit, setOutfit] = useState<File[]>([]);
   const [storyline, setStoryline] = useState("");
   const [aspect, setAspect] = useState<"4:5" | "1:1" | "9:16">("4:5");
+  const [makeMode, setMakeMode] = useState<"photos" | "video">("photos");
+  const [count, setCount] = useState<1 | 2 | 4>(4);
+  const [shootPass, setShootPass] = useState("");
   const [musicMode, setMusicMode] = useState<"recommend" | "upload" | "none">("recommend");
   const [musicFiles, setMusicFiles] = useState<File[]>([]);
   const [musicRights, setMusicRights] = useState(false);
@@ -48,7 +51,7 @@ export function Studio() {
   const [reshooting, setReshooting] = useState<number | null>(null);
   const [shootId, setShootId] = useState<string | null>(null);
   const [saveNote, setSaveNote] = useState("");
-  const [videoShot, setVideoShot] = useState<{ shot: Shot; n: number } | null>(null);
+  const [videoShot, setVideoShot] = useState<{ shot: Shot; n: number; pass?: string } | null>(null);
   const [demo, setDemo] = useState(false);
   const [busy, setBusy] = useState<"brief" | "shots" | null>(null);
   const [error, setError] = useState("");
@@ -108,16 +111,20 @@ export function Studio() {
     outfit.forEach((f) => form.append("outfit", f));
     form.set("brief", JSON.stringify(brief));
     form.set("scale", scale);
-    form.set("aspect", aspect);
+    form.set("aspect", makeMode === "video" ? "9:16" : aspect);
+    form.set("count", String(count));
+    if (makeMode === "video") form.set("forVideo", "1");
+    if (shootPass) form.set("pass", shootPass);
     return form;
   }
 
-  async function postShots(form: FormData): Promise<Shot[]> {
+  async function postShots(form: FormData): Promise<{ shots: Shot[]; videoPass?: string }> {
     const res = await fetch("/api/generate", { method: "POST", body: form });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error);
     setDemo(json.demo);
-    return json.shots;
+    if (json.pass) setShootPass(json.pass);
+    return { shots: json.shots, videoPass: json.videoPass };
   }
 
   /** Measures earring shots against the real size (single-earring shoots with a model only). */
@@ -161,10 +168,12 @@ export function Studio() {
     setBusy("shots");
     setError("");
     try {
-      const list = await postShots(shotForm());
+      const form = shotForm();
+      form.delete("pass"); // a new shoot is paid for, not regenerated
+      const { shots: list, videoPass } = await postShots(form);
       setShots(list.map((s) => [s]));
       window.dispatchEvent(new Event("jcs-credits-changed"));
-      setVideoShot(null);
+      setVideoShot(makeMode === "video" && list[0]?.url ? { shot: list[0], n: 1, pass: videoPass } : null);
       setSaveNote("");
       void persist(list, () => 1, undefined, null);
       setChecks({});
@@ -183,7 +192,9 @@ export function Studio() {
       const form = shotForm();
       form.set("only", String(slot));
       if (revision.trim()) form.set("revision", revision.trim());
-      const [shot] = await postShots(form);
+      const {
+        shots: [shot],
+      } = await postShots(form);
       const version = (shots[slot]?.length ?? 0) + 1;
       setShots((all) => all.map((versions, i) => (i === slot ? [...versions, shot] : versions)));
       void persist([shot], () => version, revision.trim() || undefined, shootId);
@@ -430,35 +441,88 @@ export function Studio() {
             </div>
           </dl>
           <div className="mt-6 flex flex-wrap items-center gap-3 text-sm">
-            <span className="font-medium">Photo size</span>
-            <div className="grid w-full grid-cols-3 rounded-full border border-stone-300 p-1 text-xs sm:inline-grid sm:w-auto" role="tablist">
+            <span className="font-medium">Make</span>
+            <div className="grid w-full grid-cols-2 rounded-full border border-stone-300 p-1 text-xs sm:inline-grid sm:w-auto" role="tablist">
               {(
                 [
-                  ["4:5", "4:5 Feed"],
-                  ["1:1", "1:1 Square"],
-                  ["9:16", "9:16 Reel"],
+                  ["photos", "Photos"],
+                  ["video", "Video"],
                 ] as const
               ).map(([value, label]) => (
                 <button
                   key={value}
                   type="button"
                   role="tab"
-                  aria-selected={aspect === value}
-                  onClick={() => setAspect(value)}
-                  className={`whitespace-nowrap rounded-full px-2 py-1 text-center sm:px-3 ${aspect === value ? "bg-black text-white" : "text-stone-600"}`}
+                  aria-selected={makeMode === value}
+                  onClick={() => setMakeMode(value)}
+                  className={`whitespace-nowrap rounded-full px-4 py-1 text-center ${makeMode === value ? "bg-black text-white" : "text-stone-600"}`}
                 >
                   {label}
                 </button>
               ))}
             </div>
           </div>
+          {makeMode === "photos" ? (
+            <>
+              <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+                <span className="font-medium">How many</span>
+                <div className="grid grid-cols-3 rounded-full border border-stone-300 p-1 text-xs" role="tablist">
+                  {([1, 2, 4] as const).map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      role="tab"
+                      aria-selected={count === n}
+                      onClick={() => setCount(n)}
+                      className={`rounded-full px-4 py-1 ${count === n ? "bg-black text-white" : "text-stone-600"}`}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+                <span className="font-medium">Photo size</span>
+                <div className="grid w-full grid-cols-3 rounded-full border border-stone-300 p-1 text-xs sm:inline-grid sm:w-auto" role="tablist">
+                  {(
+                    [
+                      ["4:5", "4:5 Feed"],
+                      ["1:1", "1:1 Square"],
+                      ["9:16", "9:16 Reel"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="tab"
+                      aria-selected={aspect === value}
+                      onClick={() => setAspect(value)}
+                      className={`whitespace-nowrap rounded-full px-2 py-1 text-center sm:px-3 ${aspect === value ? "bg-black text-white" : "text-stone-600"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          ) : (
+            <p className="mt-3 text-xs text-stone-500">
+              Makes one vertical opening frame, then you pick a motion style and film it. 1 shoot covers the frame and its video; remakes are free.
+            </p>
+          )}
           <button
             type="button"
             disabled={busy !== null}
             onClick={generate}
             className="mt-4 rounded-full bg-stone-900 px-6 py-3 text-sm font-medium text-white transition hover:bg-stone-700 disabled:opacity-40"
           >
-            {busy === "shots" ? "Shooting 4 photos… (about 30 seconds)" : "Generate 4 shots"}
+            {busy === "shots"
+              ? makeMode === "video"
+                ? "Making the opening frame… (about 20 seconds)"
+                : `Shooting ${count} ${count === 1 ? "photo" : "photos"}… (about 30 seconds)`
+              : makeMode === "video"
+                ? "Start the video (1 shoot)"
+                : `Generate ${count} ${count === 1 ? "photo" : "photos"} (1 shoot)`}
           </button>
         </section>
       )}
@@ -482,7 +546,7 @@ export function Studio() {
                 onIdeas={ideasFor}
                 onVideo={(shot) => setVideoShot({ shot, n: i + 1 })}
                 isVideoShot={videoShot?.n === i + 1}
-                aspect={aspect}
+                aspect={makeMode === "video" ? "9:16" : aspect}
               />
             ))}
           </div>
@@ -493,6 +557,7 @@ export function Studio() {
         <VideoStudio
           key={videoShot.shot.id}
           shot={{ url: videoShot.shot.url, n: videoShot.n }}
+          pass={videoShot.pass}
           brief={brief}
           storyline={storyline}
           musicMode={musicMode}

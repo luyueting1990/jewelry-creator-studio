@@ -1,5 +1,6 @@
 import { checkLimit } from "@/lib/limits";
-import { chargeCredits, refundCredits } from "@/lib/credits";
+import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
+import { checkShootPass, framePass, hashImage, shootPass } from "@/lib/pass";
 import { BriefSchema, JEWELRY, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor, stackingLine } from "@/lib/brief";
 import { ASPECT_RATIOS, fileToPart, generateImage, hasGeminiKey, type AspectRatio, type Part } from "@/lib/gemini";
 import { z } from "zod";
@@ -64,6 +65,9 @@ export async function POST(request: Request) {
   const onlyRaw = form.get("only");
   const only = onlyRaw === null ? null : Number(onlyRaw);
   const revision = String(form.get("revision") ?? "").trim().slice(0, 300);
+  const forVideo = form.get("forVideo") === "1";
+  const countRaw = Number(form.get("count") ?? SHOT_COUNT);
+  const count = forVideo ? 1 : [1, 2, 4].includes(countRaw) ? countRaw : SHOT_COUNT;
   const scene = noModel ? String(form.get("sceneDescription") ?? "").trim().slice(0, 500) : "";
 
   if (pieces.some((p) => p.photos.length < 1 || p.photos.length > MAX_PHOTOS_PER_PIECE)) {
@@ -87,16 +91,19 @@ export async function POST(request: Request) {
 
   if (!hasGeminiKey()) {
     // Demo mode: return placeholders so the whole flow can be tried without an API key.
-    const slots = only === null ? [...Array(SHOT_COUNT).keys()] : [only];
+    const slots = only === null ? [...Array(count).keys()] : [only];
     const shots = slots.map((i) => ({ id: `demo-${i}-${Date.now()}`, slot: i, url: null, demo: true }));
     return Response.json({ shots, demo: true });
   }
 
-  // A new shoot costs 1 credit; regenerating one shot is included (3 per shot, limited in the app).
+  // A new shoot costs 1 credit; regenerating a shot of a paid shoot is free (needs its receipt).
   const charged = only === null;
+  const uid = await currentUserId();
   if (charged) {
-    const refused = await chargeCredits(1, "shoot");
+    const refused = await chargeCredits(1, forVideo ? "video" : "shoot");
     if (refused) return refused;
+  } else if (hasGeminiKey() && !(uid && checkShootPass(uid, String(form.get("pass") ?? "")))) {
+    return Response.json({ error: "Start a new shoot first, then regenerate its shots." }, { status: 403 });
   }
 
   const b = brief.data;
@@ -145,10 +152,13 @@ No text, logos or watermarks.`;
       : COMBO_VARIATIONS;
   const variations = extra.map(
     (v, i) =>
-      `This is shot ${i + 1} of 4 in a set, and each shot must look clearly different (camera angle, crop, pose, light and setting). Shot direction, which overrides the framing, pose and lighting above: ${v} Keep the jewelry exactly the same.`,
+      `This is shot ${i + 1} of ${count} in a set, and each shot must look clearly different (camera angle, crop, pose, light and setting). Shot direction, which overrides the framing, pose and lighting above: ${v} Keep the jewelry exactly the same.`,
   );
 
-  const slots = only === null ? [...Array(SHOT_COUNT).keys()] : [only];
+  if (forVideo) {
+    variations[0] = `This photo is the opening frame of a short video. Shot direction, which overrides the framing, pose and lighting above: ${extra[1]} Leave a little room around the jewelry for camera movement. Keep the jewelry exactly the same.`;
+  }
+  const slots = only === null ? [...Array(count).keys()] : [only];
   const change = revision ? `\nRevision requested by the user, apply it while keeping everything else: ${revision}` : "";
   const results = await Promise.allSettled(
     slots.map((i) => generateImage([{ text: `${prompt}\n${variations[i]}${change}` }, ...referenceParts], aspect)),
@@ -171,5 +181,8 @@ No text, logos or watermarks.`;
     if (charged) await refundCredits(1, "shoot failed");
     return Response.json({ error: `No shots came back: ${shots[0] && "error" in shots[0] ? shots[0].error : ""}` }, { status: 502 });
   }
-  return Response.json({ shots, demo: false });
+  const pass = uid ? shootPass(uid) : undefined;
+  // Video mode: the 1 credit already paid covers this frame's video too.
+  const videoPass = uid && forVideo && shots[0]?.url ? framePass(uid, hashImage(shots[0].url)) : undefined;
+  return Response.json({ shots, demo: false, pass: charged ? pass : String(form.get("pass") ?? ""), videoPass });
 }

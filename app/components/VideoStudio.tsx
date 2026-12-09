@@ -15,15 +15,18 @@ type Props = {
   storyline: string;
   musicMode: "recommend" | "upload" | "none";
   musicFile: File | null;
+  /** Receipt that this frame's video is already paid (video mode). */
+  pass?: string;
 };
 
 const IDEAS = ["Slower push-in", "More sparkle on the jewelry", "Warmer golden light", "Model turns her head slowly"];
 
-export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Props) {
+export function VideoStudio({ shot, brief, storyline, musicMode, musicFile, pass: paidPass }: Props) {
   const [versions, setVersions] = useState<Version[]>([]);
   const [view, setView] = useState(0);
   const [making, setMaking] = useState(false);
   const [motion, setMotion] = useState<string>("push");
+  const [pass, setPass] = useState(paidPass ?? "");
   const [revision, setRevision] = useState("");
   const [resolution, setResolution] = useState<Resolution>("2k");
   const [track, setTrack] = useState<File[]>(musicFile ? [musicFile] : []);
@@ -64,10 +67,11 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Pr
       const res = await fetch("/api/video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: shot.url ?? "data:image/png;base64,", brief, storyline: storyline || undefined, revision: rev || undefined, motion, again: versions.length > 0 }),
+        body: JSON.stringify({ image: shot.url ?? "data:image/png;base64,", brief, storyline: storyline || undefined, revision: rev || undefined, motion, pass: pass || undefined }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
+      if (json.pass) setPass(json.pass);
       const v: Version = { id: json.id, status: "processing", url: null, demo: json.demo, revision: rev || undefined };
       setVersions((all) => {
         setView(all.length);

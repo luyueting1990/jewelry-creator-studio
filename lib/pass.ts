@@ -1,0 +1,47 @@
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+
+/**
+ * Signed receipts so free follow-ups (regenerating a paid shoot, remaking a paid video)
+ * can't be claimed without paying first. Stateless: an HMAC of the user and what was paid for.
+ */
+function secret(): string {
+  return process.env.PASS_SECRET ?? process.env.SUPABASE_SECRET_KEY ?? process.env.GEMINI_API_KEY ?? "dev-only";
+}
+
+function sign(text: string): string {
+  return createHmac("sha256", secret()).update(text).digest("base64url");
+}
+
+function same(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+export function hashImage(dataUrl: string): string {
+  return createHash("sha256").update(dataUrl).digest("base64url");
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Receipt for a paid photo shoot: regenerations of it are free for 24 hours. */
+export function shootPass(uid: string, now = Date.now()): string {
+  return `${now}.${sign(`shoot:${uid}:${now}`)}`;
+}
+
+export function checkShootPass(uid: string, pass: string | null | undefined): boolean {
+  if (!pass) return false;
+  const [t, mac] = pass.split(".");
+  const at = Number(t);
+  if (!at || Date.now() - at > DAY || !mac) return false;
+  return same(mac, sign(`shoot:${uid}:${at}`));
+}
+
+/** Receipt that the video for this exact frame is paid for: remakes of it are free. */
+export function framePass(uid: string, imageHash: string): string {
+  return sign(`frame:${uid}:${imageHash}`);
+}
+
+export function checkFramePass(uid: string, imageHash: string, pass: string | null | undefined): boolean {
+  return Boolean(pass) && same(pass!, framePass(uid, imageHash));
+}

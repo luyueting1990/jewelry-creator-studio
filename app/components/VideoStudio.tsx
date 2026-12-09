@@ -72,6 +72,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
   const [look, setLook] = useState("brief");
   const [stills, setStills] = useState<Still[] | null>(null);
   const [cutting, setCutting] = useState("");
+  const [clipUrls, setClipUrls] = useState<string[]>([]);
   const timers = useRef<number[]>([]);
 
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
@@ -192,6 +193,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
     if (!plan) return;
     setError("");
     const n = plan.shots.length;
+    setClipUrls([]);
     setStills(Array.from({ length: n }, () => ({ image: null, blob: null, warning: "", busy: true })));
     try {
       // The first still sets the model, outfit and light; the others copy it.
@@ -219,6 +221,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
   async function redoStill(i: number) {
     if (!stills) return;
     const anchor = stills.find((s, j) => j !== i && s.blob)?.blob ?? null;
+    setClipUrls([]);
     setStills(stills.map((s, j) => (j === i ? { ...s, busy: true, error: undefined } : s)));
     try {
       const r = await requestStill(i, anchor, pass);
@@ -235,7 +238,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
     setDownload(null);
     setCutting("Bringing each shot to life… about 2 minutes, keep this page open");
     try {
-      const urls = await Promise.all(
+      // If only the cutting failed last time, reuse the clips (they're already paid for).
+      const urls = clipUrls.length === stills.length ? clipUrls : await Promise.all(
         stills.map(async (s, i) => {
           const res = await fetch("/api/video/clip", {
             method: "POST",
@@ -255,14 +259,15 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
       setCutting("Cutting the shots together…");
       const total = plan.shots.reduce((n, x) => n + x.seconds, 0) || seconds;
       const lens = plan.shots.map((x) => Math.min(5, Math.max(1, (x.seconds * seconds) / total)));
-      const blob = await cutClips(urls, lens);
+      setClipUrls(urls);
+      const blob = await cutClips(urls, lens, (p) => setCutting(`Cutting the shots together… ${Math.round(p * 100)}%`));
       const v: Version = { id: `movie-${Date.now()}`, status: "done", url: URL.createObjectURL(blob), demo: false, concept: plan.concept };
       setVersions((all) => {
         setView(all.length);
         return [...all, v];
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't make the video.");
+      setError(`Couldn't make the video: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setCutting("");
     }

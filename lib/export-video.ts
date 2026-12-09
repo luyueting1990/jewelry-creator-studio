@@ -63,28 +63,42 @@ export async function exportVideo(
   }
 }
 
-/** Cuts the mini movie: the first `seconds[i]` of each clip, 1080×1920 at 30 fps, hard cuts, no audio. */
+/** Cuts the mini movie: the first `seconds[i]` of each clip, 1080×1920 at 30 fps, hard cuts, no audio.
+ *  One clip at a time (low memory, works on phones), then joined without re-encoding. */
 export async function cutClips(urls: string[], seconds: number[], onProgress?: (p: number) => void): Promise<Blob> {
   const ff = await ffmpeg();
   const { fetchFile } = await import("@ffmpeg/util");
-  const handler = ({ progress }: { progress: number }) => onProgress?.(Math.min(1, Math.max(0, progress)));
-  ff.on("progress", handler);
+  const logs: string[] = [];
+  const log = ({ message }: { message: string }) => {
+    logs.push(message);
+    if (logs.length > 8) logs.shift();
+  };
+  ff.on("log", log);
   try {
-    const args: string[] = [];
+    const parts: string[] = [];
     for (const [i, url] of urls.entries()) {
-      await ff.writeFile(`c${i}.mp4`, await fetchFile(url));
-      args.push("-i", `c${i}.mp4`);
+      onProgress?.(i / urls.length);
+      await ff.writeFile("in.mp4", await fetchFile(url));
+      const out = `p${i}.mp4`;
+      const code = await ff.exec([
+        "-i", "in.mp4", "-t", String(Math.max(1, seconds[i] ?? 2)), "-an",
+        "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", out,
+      ]);
+      await ff.deleteFile("in.mp4").catch(() => {});
+      if (code !== 0) throw new Error(`shot ${i + 1}: ${logs.slice(-2).join(" ")}`);
+      parts.push(out);
     }
-    const chains = urls.map(
-      (_, i) =>
-        `[${i}:v]trim=0:${Math.max(1, seconds[i] ?? 2)},setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1[v${i}]`,
-    );
-    const filter = `${chains.join(";")};${urls.map((_, i) => `[v${i}]`).join("")}concat=n=${urls.length}:v=1:a=0[out]`;
-    args.push("-filter_complex", filter, "-map", "[out]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "movie.mp4");
-    if ((await ff.exec(args)) !== 0) throw new Error("Couldn't cut the clips together");
+    await ff.writeFile("list.txt", parts.map((p) => `file '${p}'`).join("\n"));
+    const code = await ff.exec(["-f", "concat", "-safe", "0", "-i", "list.txt", "-c", "copy", "-movflags", "+faststart", "movie.mp4"]);
+    if (code !== 0) throw new Error(`joining: ${logs.slice(-2).join(" ")}`);
     const data = await ff.readFile("movie.mp4");
+    for (const p of [...parts, "list.txt", "movie.mp4"]) await ff.deleteFile(p).catch(() => {});
+    onProgress?.(1);
     return new Blob([new Uint8Array(data as Uint8Array)], { type: "video/mp4" });
+  } catch (e) {
+    throw e instanceof Error ? e : new Error(String((e as { message?: string })?.message ?? e));
   } finally {
-    ff.off("progress", handler);
+    ff.off("log", log);
   }
 }

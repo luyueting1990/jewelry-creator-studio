@@ -39,7 +39,10 @@ export default function Library() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-4xl px-6 py-12">
+    <main className="mx-auto w-full max-w-4xl px-4 py-12 sm:px-6">
+      <Link href="/" className="mb-4 inline-block text-sm underline">
+        ← Back to the studio
+      </Link>
       <div className="flex items-center justify-between">
         <h1 className="font-display text-3xl font-black">My shoots</h1>
         <Link href="/" className="rounded-full bg-black px-4 py-2 text-sm font-medium text-white">

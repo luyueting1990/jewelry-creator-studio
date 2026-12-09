@@ -4,6 +4,7 @@ import "./globals.css";
 import Link from "next/link";
 import { AccountMenu } from "./components/AccountMenu";
 import { Feedback } from "./components/Feedback";
+import { AuthHashHandler } from "./components/AuthHashHandler";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -44,6 +45,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <Link href="/privacy" className="underline">Privacy</Link>
         </footer>
         <Feedback />
+        <AuthHashHandler />
       </body>
     </html>
   );

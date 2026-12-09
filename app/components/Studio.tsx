@@ -11,8 +11,8 @@ import { PiecesEditor, newPiece, pieceReady, type PieceDraft } from "./PiecesEdi
 
 function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border border-black/10 bg-white p-6">
-      <h2 className="flex items-center gap-3 font-display text-2xl font-bold">
+    <section className="rounded-2xl border border-black/10 bg-white p-4 sm:p-6">
+      <h2 className="flex items-center gap-3 font-display text-xl font-bold sm:text-2xl">
         <span
           className="flex h-9 w-9 items-center justify-center rounded-full bg-black font-sans text-sm font-black text-white"
         >

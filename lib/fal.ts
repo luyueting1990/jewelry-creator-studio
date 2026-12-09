@@ -52,9 +52,24 @@ export type VideoStatus = { status: "processing" } | { status: "done"; url: stri
 
 /** Joins clips on fal's servers (fast, no browser work): the first `seconds[i]` of each clip, back to back. Returns "cut-<id>". */
 export async function submitCut(urls: string[], seconds: number[]): Promise<string> {
+  // Compose plays whole clips, so each clip is trimmed first. Skip the first half second: video models start slow.
+  const trimmed = await Promise.all(
+    urls.map(async (url, i) => {
+      const len = Math.max(1, Math.min(4.5, seconds[i] ?? 2));
+      const res = await fetch("https://fal.run/fal-ai/workflow-utilities/trim-video", {
+        method: "POST",
+        headers: { Authorization: `Key ${process.env.FAL_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ video_url: url, start_time: 0.4, duration: len }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.video?.url) throw new Error(`Couldn't trim shot ${i + 1}`);
+      return json.video.url as string;
+    }),
+  );
+  urls = trimmed;
   let t = 0;
   const keyframes = urls.map((url, i) => {
-    const duration = Math.round(Math.max(1, Math.min(5, seconds[i] ?? 2)) * 1000);
+    const duration = Math.round(Math.max(1, Math.min(4.5, seconds[i] ?? 2)) * 1000);
     const k = { timestamp: t, duration, url };
     t += duration;
     return k;

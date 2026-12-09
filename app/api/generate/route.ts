@@ -1,4 +1,5 @@
 import { checkLimit } from "@/lib/limits";
+import { chargeCredits, refundCredits } from "@/lib/credits";
 import { BriefSchema, JEWELRY, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor, stackingLine } from "@/lib/brief";
 import { ASPECT_RATIOS, fileToPart, generateImage, hasGeminiKey, type AspectRatio, type Part } from "@/lib/gemini";
 import { z } from "zod";
@@ -81,6 +82,13 @@ export async function POST(request: Request) {
     return Response.json({ shots, demo: true });
   }
 
+  // A new shoot costs 1 credit; regenerating one shot is included (3 per shot, limited in the app).
+  const charged = only === null;
+  if (charged) {
+    const refused = await chargeCredits(1, "shoot");
+    if (refused) return refused;
+  }
+
   const b = brief.data;
   const wearing = listPieces(pieces);
   const prompt = `Create a photorealistic editorial jewelry photo of ${noModel ? `${wearing}, with no person in the shot` : `a model wearing ${wearing}${pieces.length > 1 ? " together" : ""}`}.
@@ -133,6 +141,7 @@ No text, logos or watermarks.`;
   );
 
   if (shots.every((s) => !s.url)) {
+    if (charged) await refundCredits(1, "shoot failed");
     return Response.json({ error: `No shots came back: ${shots[0] && "error" in shots[0] ? shots[0].error : ""}` }, { status: 502 });
   }
   return Response.json({ shots, demo: false });

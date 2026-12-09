@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { deleteShoot, listShoots, type SavedShoot } from "@/lib/library";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
@@ -10,6 +10,11 @@ export default function Library() {
   const [shoots, setShoots] = useState<SavedShoot[] | null>(null);
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [error, setError] = useState("");
+  const paid = useSyncExternalStore(
+    () => () => {},
+    () => new URLSearchParams(window.location.search).get("paid") === "1",
+    () => false,
+  );
 
   const load = useCallback(async () => {
     try {
@@ -42,6 +47,11 @@ export default function Library() {
         </Link>
       </div>
 
+      {paid && (
+        <p className="mt-6 rounded-lg border border-black/10 bg-nwb-mint/40 px-4 py-3 text-sm">
+          Thanks! Your shoots are added. It can take a few seconds for the new balance to show.
+        </p>
+      )}
       {!supabase && <p className="mt-6 text-sm">Accounts aren&apos;t switched on yet.</p>}
       {signedIn === false && (
         <p className="mt-6 text-sm">

@@ -1,4 +1,5 @@
 import { checkLimit } from "@/lib/limits";
+import { chargeCredits, refundCredits } from "@/lib/credits";
 import { BriefSchema } from "@/lib/brief";
 import { hasFalKey, submitVideo } from "@/lib/fal";
 import { z } from "zod";
@@ -20,6 +21,13 @@ export async function POST(request: Request) {
   if (!body.success) return Response.json({ error: "Pick a shot to animate first." }, { status: 400 });
   if (!hasFalKey()) return Response.json({ id: `demo-${Date.now()}`, demo: true });
 
+  // The first video from a shot costs 1 credit; revisions are included (3, limited in the app).
+  const charged = !body.data.revision;
+  if (charged) {
+    const refused = await chargeCredits(1, "video");
+    if (refused) return refused;
+  }
+
   const { brief, storyline, revision } = body.data;
   const prompt = [
     `A 5-second jewelry video made from this photo. Camera and pacing: ${brief.camera === "static" ? "slow, gentle push-in" : brief.camera}.`,
@@ -34,6 +42,7 @@ export async function POST(request: Request) {
   try {
     return Response.json({ id: await submitVideo(body.data.image, prompt), demo: false });
   } catch (err) {
+    if (charged) await refundCredits(1, "video failed");
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't start the video" }, { status: 502 });
   }
 }

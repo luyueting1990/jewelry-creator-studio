@@ -160,6 +160,7 @@ export function Studio() {
     try {
       const list = await postShots(shotForm());
       setShots(list.map((s) => [s]));
+      window.dispatchEvent(new Event("jcs-credits-changed"));
       setVideoShot(null);
       setSaveNote("");
       void persist(list, () => 1, undefined, null);

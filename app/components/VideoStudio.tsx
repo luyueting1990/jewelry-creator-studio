@@ -69,6 +69,7 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Pr
         return [...all, v];
       });
       setRevision("");
+      window.dispatchEvent(new Event("jcs-credits-changed"));
       poll(json.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start the video.");

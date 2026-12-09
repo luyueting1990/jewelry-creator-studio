@@ -622,6 +622,8 @@ export function Studio() {
           key={`direct-${JSON.stringify(brief).length}`}
           shot={null}
           directForm={videoForm}
+          types={pieces.map((p) => p.type)}
+          noModel={modelMode === "none"}
           brief={brief}
           storyline={storyline}
           musicMode={musicMode}
@@ -633,6 +635,8 @@ export function Studio() {
         <VideoStudio
           key={videoShot.shot.id}
           shot={{ url: videoShot.shot.url, n: videoShot.n }}
+          types={pieces.map((p) => p.type)}
+          noModel={modelMode === "none"}
           pass={videoShot.pass}
           brief={brief}
           storyline={storyline}

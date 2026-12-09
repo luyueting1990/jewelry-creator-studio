@@ -20,6 +20,7 @@ const Body = z.object({
   revision: z.string().max(300).optional(),
   motion: z.string().max(20).optional(),
   pass: z.string().max(100).optional(),
+  plan: z.object({ concept: z.string().max(300), shots: z.array(z.object({ prompt: z.string().max(800), seconds: z.number().min(1).max(10) })).min(1).max(5) }).optional(),
   angle: z.string().max(20).optional(),
   seconds: z.union([z.literal(5), z.literal(8)]).optional(),
   move: z.string().max(20).optional(),
@@ -46,8 +47,9 @@ export async function POST(request: Request) {
   const { brief, storyline, revision } = body.data;
   const secs = body.data.seconds ?? 5;
   const picked = MOTIONS.find((m) => m.id === body.data.motion && m.prompt);
-  const plan =
-    body.data.motion === "director"
+  const plan = body.data.plan
+    ? { ...body.data.plan, script: body.data.plan.shots.map((x, i) => `Shot ${i + 1} (${x.seconds}s): ${x.prompt}`).join(" Cut to ") }
+    : body.data.motion === "director"
       ? await directVideo({ brief, wearing: "the jewelry in this photo", noModel: false, seconds: secs, storyline, revision, photos: [dataUrlToPart(body.data.image)] }).catch(() => null)
       : null;
   const fromRef = brief.camera && brief.camera !== "static" ? `Copy the reference's camera movement, action and pacing: ${brief.camera}.` : "";

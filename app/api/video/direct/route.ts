@@ -83,7 +83,11 @@ export async function POST(request: Request) {
 
   const b = brief.data;
   const wearing = listPieces(types.data.map((type) => ({ type })));
-  const plan = useDirector
+  const PlanSchema = z.object({ concept: z.string().max(300), shots: z.array(z.object({ prompt: z.string().max(800), seconds: z.number().min(1).max(10) })).min(1).max(5) });
+  const given = PlanSchema.safeParse(JSON.parse(String(form.get("plan") ?? "null")));
+  const plan = given.success
+    ? { ...given.data, script: given.data.shots.map((x, i) => `Shot ${i + 1} (${x.seconds}s): ${x.prompt}`).join(" Cut to ") }
+    : useDirector
     ? await directVideo({
         brief: b,
         wearing,

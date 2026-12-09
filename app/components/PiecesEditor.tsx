@@ -200,7 +200,7 @@ export function PiecesEditor({
             p.photos.length > 0 && (
               <PhotoPicker
                 label="Photos from the link"
-                hint="Remove any that don't show the piece."
+                hint="Remove any that don't show the piece. Keep at least one close-up of the piece alone on a plain background: in worn photos it's tiny and the AI guesses the details."
                 max={p.photos.length}
                 files={p.photos}
                 onChange={(photos) => update(p.id, { photos })}
@@ -209,7 +209,7 @@ export function PiecesEditor({
           ) : (
             <PhotoPicker
               label="Product photos"
-              hint={`1–4 photos. Include one worn on the ${JEWELRY[p.type].body} if you have it; it helps get the proportions right.`}
+              hint={`1–4 photos. Best results: first a sharp close-up of the piece alone on a plain background, filling most of the photo, so the AI copies every detail. Then, if you have it, one worn on the ${JEWELRY[p.type].body} for the size.`}
               max={4}
               files={p.photos}
               onChange={(photos) => update(p.id, { photos })}

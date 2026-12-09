@@ -139,7 +139,7 @@ export default function Account() {
       <section className="rounded-2xl border border-black/10 p-5">
         <h2 className="font-display text-xl font-bold">Payments</h2>
         <p className="mt-2 text-sm text-stone-600">
-          You pay on Stripe&apos;s secure checkout page each time you buy. Jewelry Creator Studio never sees or stores your
+          You pay on Stripe&apos;s secure checkout page each time you buy. Never Post Boring never sees or stores your
           card number, and there&apos;s no subscription to cancel.
         </p>
         <p className="mt-3 text-sm">

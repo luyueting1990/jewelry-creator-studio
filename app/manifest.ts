@@ -3,8 +3,8 @@ import type { MetadataRoute } from "next";
 /** Lets people add the app to their phone's home screen; it then opens full-screen like a native app. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Jewelry Creator Studio",
-    short_name: "Jewelry Studio",
+    name: "Never Post Boring",
+    short_name: "Never Post Boring",
     description: "An AI content creator customized for your jewelry brand.",
     start_url: "/",
     display: "standalone",

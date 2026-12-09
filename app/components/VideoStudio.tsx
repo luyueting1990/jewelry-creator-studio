@@ -120,7 +120,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
         if (!r.ok) throw new Error(`download failed (${r.status})`);
         return r.blob();
       });
-      const name = `jewelry-creator-studio-video-v${view + 1}.mp4`;
+      const name = `never-post-boring-video-v${view + 1}.mp4`;
       const file = new File([blob], name, { type: "video/mp4" });
       if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
         try {
@@ -148,7 +148,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
         musicStart,
         onProgress: (p) => setExporting(Math.round(p * 100)),
       });
-      setDownload({ url: URL.createObjectURL(blob), name: `jewelry-creator-studio-video-v${view + 1}-${resolution}.mp4` });
+      setDownload({ url: URL.createObjectURL(blob), name: `never-post-boring-video-v${view + 1}-${resolution}.mp4` });
     } catch (e) {
       setError(
         `Export failed${e instanceof Error && e.message ? `: ${e.message}` : ""}. Phones often run out of memory for 2K/4K; use Save video, or export on a computer.`,

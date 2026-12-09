@@ -24,9 +24,9 @@ const display = Bodoni_Moda({
 });
 
 export const metadata: Metadata = {
-  title: "Jewelry Creator Studio",
-  description: "Never post boring. An AI content creator customized for your jewelry brand: on-brand photos and videos that keep every real piece exactly as it is.",
-  appleWebApp: { capable: true, title: "Jewelry Studio", statusBarStyle: "default" },
+  title: "Never Post Boring",
+  description: "Never Post Boring: an AI content studio customized for your jewelry brand: on-brand photos and videos that keep every real piece exactly as it is.",
+  appleWebApp: { capable: true, title: "Never Post Boring", statusBarStyle: "default" },
   icons: { apple: "/icons/apple-touch-icon.png" },
 };
 
@@ -40,9 +40,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
           <Link href="/" className="min-w-0 leading-tight">
             <span className="block truncate font-display text-xs font-black uppercase tracking-[0.15em] sm:text-sm sm:tracking-[0.25em]">
-              Jewelry Creator Studio
+              Never Post Boring
             </span>
-            <span className="block font-display text-[11px] italic text-stone-500 sm:text-xs">✦ never post boring</span>
+            <span className="block font-display text-[11px] italic text-stone-500 sm:text-xs">✦ AI content studio for jewelry brands</span>
           </Link>
           <AccountMenu />
         </header>

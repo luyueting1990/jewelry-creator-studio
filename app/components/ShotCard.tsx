@@ -144,7 +144,7 @@ export function ShotCard({ n, versions, checks, busy, disabled, onRegenerate, on
               type="button"
               onClick={() => {
                 const url = shot.url!;
-                saveJpg(url, `jewelry-creator-studio-shot-${n}-v${view + 1}.jpg`).catch(() => window.open(url, "_blank"));
+                saveJpg(url, `never-post-boring-shot-${n}-v${view + 1}.jpg`).catch(() => window.open(url, "_blank"));
               }}
               className="underline"
             >

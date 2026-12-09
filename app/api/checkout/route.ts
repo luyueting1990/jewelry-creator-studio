@@ -20,7 +20,7 @@ export async function POST(request: Request) {
         price_data: {
           currency: "usd",
           unit_amount: pack.priceCents,
-          product_data: { name: `Jewelry Creator Studio: ${pack.name}`, description: "Each shoot is 4 photos or 1 video." },
+          product_data: { name: `Never Post Boring: ${pack.name}`, description: "Each shoot is 4 photos or 1 video." },
         },
       },
     ],

@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { LegalPage } from "../components/LegalPage";
 
-export const metadata: Metadata = { title: "Terms · Jewelry Creator Studio" };
+export const metadata: Metadata = { title: "Terms · Never Post Boring" };
 
 export default function Terms() {
   return (
     <LegalPage title="Terms of use" updated="December 8, 2026">
       <p>
-        Jewelry Creator Studio is an early-stage tool that uses AI to make product photos and short videos from images you
+        Never Post Boring is an early-stage tool that uses AI to make product photos and short videos from images you
         upload. By using it you agree to these terms.
       </p>
       <h2>Your uploads</h2>

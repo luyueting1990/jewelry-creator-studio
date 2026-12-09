@@ -1,6 +1,6 @@
-# Jewelry Creator Studio
+# Never Post Boring
 
-An AI content creator customized for your jewelry brand. Live at **https://jewelry-creator-studio.vercel.app**
+An AI content studio for jewelry brands (formerly Jewelry Creator Studio). Live at **https://jewelry-creator-studio.vercel.app**
 
 Small jewelry brands upload their pieces (or paste a product link), pick a model (their own photos, an AI model described in words, or no model for still life), and show a style they love (a post, screenshot, video or a written storyline). The app writes a shot brief and makes 4 on-brand photos that keep every real piece exactly as it is, then turns the favorite into a 5-second video with music.
 

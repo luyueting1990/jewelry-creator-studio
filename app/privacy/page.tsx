@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { LegalPage } from "../components/LegalPage";
 
-export const metadata: Metadata = { title: "Privacy · Jewelry Creator Studio" };
+export const metadata: Metadata = { title: "Privacy · Never Post Boring" };
 
 export default function Privacy() {
   return (
     <LegalPage title="Privacy" updated="December 8, 2026">
-      <p>This page explains what Jewelry Creator Studio collects and why. We collect as little as we can.</p>
+      <p>This page explains what Never Post Boring collects and why. We collect as little as we can.</p>
       <h2>What we collect</h2>
       <ul>
         <li>

@@ -3,7 +3,7 @@ import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
 import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor } from "@/lib/brief";
 import { hasGeminiKey } from "@/lib/gemini";
 import { makeGeminiVideoFrom, type VideoInput } from "@/lib/gemini-video";
-import { MOTIONS } from "@/lib/motion";
+import { MOTIONS, cameraLine } from "@/lib/motion";
 import { checkShootPass, shootPass } from "@/lib/pass";
 import { z } from "zod";
 
@@ -78,6 +78,7 @@ export async function POST(request: Request) {
       "Each PIECE image shows the real jewelry: reproduce every piece exactly (shape, color, material, size, details) and keep it identical in every frame. The ONLY jewelry in the video is the PIECE jewelry.",
       files(form, "outfit").length ? (noModel ? "Style the OUTFIT items into the scene as props." : "The model wears the OUTFIT clothes and shoes.") : "",
       `Motion: ${motion ? motion.prompt : "slow, smooth cinematic push-in toward the jewelry."}`,
+      cameraLine(String(form.get("angle") ?? ""), String(form.get("move") ?? "")),
       storyline ? `What happens: ${storyline}.` : "",
       `Lighting: ${b.lighting}. Background: ${b.background}. Palette: ${b.palette.join(", ")}. Mood: ${b.mood}.`,
       "No text, logos or watermarks.",

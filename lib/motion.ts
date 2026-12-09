@@ -15,3 +15,33 @@ export const MOTIONS = [
 ] as const;
 
 export type MotionId = (typeof MOTIONS)[number]["id"];
+
+/** Camera angle, combined with the motion style. "auto" lets the style decide. */
+export const ANGLES = [
+  { id: "auto", label: "Auto", help: "Let the motion style choose the angle.", prompt: "" },
+  { id: "macro", label: "Macro close-up", help: "Very close on the jewelry so every detail and texture shows.", prompt: "Camera angle: extreme macro close-up on the jewelry, shallow depth of field." },
+  { id: "eye", label: "Eye level", help: "Straight on at the model's eye level. Natural and direct.", prompt: "Camera angle: eye level, straight on." },
+  { id: "low", label: "Low angle", help: "Looking up from below. Makes the shot feel bold and powerful.", prompt: "Camera angle: low angle looking up, bold and confident." },
+  { id: "high", label: "Top-down", help: "Looking straight down from above, like a flat lay.", prompt: "Camera angle: high, top-down view." },
+  { id: "profile", label: "Side profile", help: "From the side, so earrings and the jawline stand out.", prompt: "Camera angle: side profile." },
+  { id: "shoulder", label: "Over the shoulder", help: "From behind the model's shoulder, catching the jewelry as she turns.", prompt: "Camera angle: over the shoulder from behind the model." },
+  { id: "dutch", label: "Tilted (Dutch)", help: "The camera is tilted sideways for an edgy, fashion-editorial feel.", prompt: "Camera angle: Dutch tilt, the frame tilted about 15 degrees, editorial." },
+] as const;
+
+/** Camera movement, combined with the motion style. "auto" lets the style decide. */
+export const MOVES = [
+  { id: "auto", label: "Auto", help: "Let the motion style choose how the camera moves.", prompt: "" },
+  { id: "static", label: "Locked off", help: "The camera stays still; only the model or the light moves.", prompt: "Camera movement: locked off, the camera does not move." },
+  { id: "dolly-in", label: "Dolly in", help: "The camera glides smoothly toward the jewelry.", prompt: "Camera movement: smooth dolly in toward the jewelry." },
+  { id: "pull-back", label: "Pull back", help: "Starts close on the jewelry and glides back to show the whole look.", prompt: "Camera movement: starts tight on the jewelry and pulls back to reveal the full look." },
+  { id: "pan", label: "Pan", help: "The camera turns sideways across the scene.", prompt: "Camera movement: slow horizontal pan." },
+  { id: "tilt", label: "Tilt up", help: "The camera tilts from the outfit up to the jewelry and face.", prompt: "Camera movement: tilt up from the outfit to the jewelry." },
+  { id: "handheld", label: "Handheld", help: "A slight natural shake, like a phone video. Feels real and casual.", prompt: "Camera movement: handheld, slight natural shake, casual phone-video feel." },
+  { id: "crane", label: "Crane down", help: "The camera floats down from above to the jewelry. Cinematic.", prompt: "Camera movement: crane down from above to the jewelry." },
+] as const;
+
+export function cameraLine(angle?: string | null, move?: string | null): string {
+  const a = ANGLES.find((x) => x.id === angle)?.prompt ?? "";
+  const m = MOVES.find((x) => x.id === move)?.prompt ?? "";
+  return [a, m].filter(Boolean).join(" ");
+}

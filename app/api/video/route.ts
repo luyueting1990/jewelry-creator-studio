@@ -5,7 +5,7 @@ import { BriefSchema } from "@/lib/brief";
 import { hasFalKey, submitVideo } from "@/lib/fal";
 import { makeGeminiVideo } from "@/lib/gemini-video";
 import { hasGeminiKey } from "@/lib/gemini";
-import { MOTIONS } from "@/lib/motion";
+import { MOTIONS, cameraLine } from "@/lib/motion";
 import { z } from "zod";
 
 // Gemini video is made inside this request, so allow up to 5 minutes.
@@ -18,6 +18,8 @@ const Body = z.object({
   revision: z.string().max(300).optional(),
   motion: z.string().max(20).optional(),
   pass: z.string().max(100).optional(),
+  angle: z.string().max(20).optional(),
+  move: z.string().max(20).optional(),
 });
 
 /** POST { image, brief, storyline?, revision? } → { id } of a 5-second video job. */
@@ -44,6 +46,7 @@ export async function POST(request: Request) {
     motion
       ? `A creative 5-second jewelry video made from this photo. Motion: ${motion.prompt}`
       : `A 5-second jewelry video made from this photo. Camera and pacing: ${brief.camera === "static" ? "slow, gentle push-in" : brief.camera}.`,
+    cameraLine(body.data.angle, body.data.move),
     storyline ? `What happens: ${storyline}.` : "",
     `Lighting: ${brief.lighting}. Mood: ${brief.mood}.`,
     "Keep every piece of jewelry exactly as in the photo: same shape, color, size and details. Natural, elegant motion; the jewelry catches the light.",

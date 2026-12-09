@@ -5,7 +5,7 @@ import type { Brief } from "@/lib/brief";
 import { exportVideo, type Resolution } from "@/lib/export-video";
 import { PhotoPicker } from "./PhotoPicker";
 import { INCLUDED_REGENERATIONS } from "./ShotCard";
-import { MOTIONS } from "@/lib/motion";
+import { ANGLES, MOTIONS, MOVES } from "@/lib/motion";
 
 type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string };
 
@@ -31,6 +31,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
   const [motion, setMotion] = useState<string>("push");
   const [pass, setPass] = useState(paidPass ?? "");
   const [help, setHelp] = useState<string | null>(null);
+  const [angle, setAngle] = useState("auto");
+  const [move, setMove] = useState("auto");
   const [revision, setRevision] = useState("");
   const [resolution, setResolution] = useState<Resolution>("2k");
   const [track, setTrack] = useState<File[]>(musicFile ? [musicFile] : []);
@@ -74,6 +76,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
         form.set("brief", JSON.stringify(brief));
         form.set("storyline", storyline);
         form.set("motion", motion);
+        form.set("angle", angle);
+        form.set("move", move);
         if (rev) form.set("revision", rev);
         if (pass) form.set("pass", pass);
         res = await fetch("/api/video/direct", { method: "POST", body: form });
@@ -81,7 +85,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
         res = await fetch("/api/video", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ image: shot?.url ?? "data:image/png;base64,", brief, storyline: storyline || undefined, revision: rev || undefined, motion, pass: pass || undefined }),
+          body: JSON.stringify({ image: shot?.url ?? "data:image/png;base64,", brief, storyline: storyline || undefined, revision: rev || undefined, motion, angle, move, pass: pass || undefined }),
         });
       }
       const json = await res.json();
@@ -129,36 +133,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
       </h2>
       <p className="mt-2 text-sm text-stone-600">5 seconds, MP4, 30 fps. Versions preview here; export the one you like in 2K or 4K.</p>
 
-      <div className="mt-4">
-        <p className="text-sm font-medium">Motion style</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {MOTIONS.map((m) => (
-            <span
-              key={m.id}
-              className={`inline-flex items-center rounded-full border text-xs ${motion === m.id ? "border-black bg-black text-white" : "border-stone-300 hover:border-black"}`}
-            >
-              <button type="button" onClick={() => setMotion(m.id)} aria-pressed={motion === m.id} className="py-1.5 pl-3 pr-1.5">
-                {m.label}
-              </button>
-              <button
-                type="button"
-                onClick={() => setHelp(help === m.id ? null : m.id)}
-                aria-label={`What is ${m.label}?`}
-                aria-expanded={help === m.id}
-                className={`mr-1 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold ${motion === m.id ? "bg-white/20" : "bg-stone-100 text-stone-600"}`}
-              >
-                ?
-              </button>
-            </span>
-          ))}
-        </div>
-        {help && (
-          <p className="mt-2 rounded-lg bg-stone-100 px-3 py-2 text-xs text-stone-700">
-            <span className="font-medium">{MOTIONS.find((m) => m.id === help)?.label}:</span> {MOTIONS.find((m) => m.id === help)?.help}
-          </p>
-        )}
-        {versions.length > 0 && <p className="mt-1 text-xs text-stone-500">Pick a new style, then Regenerate to try it.</p>}
-      </div>
+      <ChipRow title="Motion style" items={MOTIONS} value={motion} onChange={setMotion} help={help} setHelp={setHelp} />
+      <ChipRow title="Camera angle" items={ANGLES} value={angle} onChange={setAngle} help={help} setHelp={setHelp} />
+      <ChipRow title="Camera move" items={MOVES} value={move} onChange={setMove} help={help} setHelp={setHelp} />
+      {versions.length > 0 && <p className="mt-2 text-xs text-stone-500">Change any choice, then Regenerate to try it.</p>}
 
       {versions.length === 0 ? (
         <button
@@ -289,5 +267,61 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
       )}
       {error && <p className="mt-4 rounded-lg border border-stone-300 bg-stone-100 px-4 py-3 text-sm">{error}</p>}
     </section>
+  );
+}
+
+type Chip = { id: string; label: string; help: string };
+
+/** A row of choice chips, each with a ? that explains it. */
+function ChipRow({
+  title,
+  items,
+  value,
+  onChange,
+  help,
+  setHelp,
+}: {
+  title: string;
+  items: readonly Chip[];
+  value: string;
+  onChange: (id: string) => void;
+  help: string | null;
+  setHelp: (key: string | null) => void;
+}) {
+  const open = items.find((m) => help === `${title}:${m.id}`);
+  return (
+    <div className="mt-4">
+      <p className="text-sm font-medium">{title}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {items.map((m) => {
+          const key = `${title}:${m.id}`;
+          const on = value === m.id;
+          return (
+            <span
+              key={m.id}
+              className={`inline-flex items-center rounded-full border text-xs ${on ? "border-black bg-black text-white" : "border-stone-300 hover:border-black"}`}
+            >
+              <button type="button" onClick={() => onChange(m.id)} aria-pressed={on} className="py-1.5 pl-3 pr-1.5">
+                {m.label}
+              </button>
+              <button
+                type="button"
+                onClick={() => setHelp(help === key ? null : key)}
+                aria-label={`What is ${m.label}?`}
+                aria-expanded={help === key}
+                className={`mr-1 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold ${on ? "bg-white/20" : "bg-stone-100 text-stone-600"}`}
+              >
+                ?
+              </button>
+            </span>
+          );
+        })}
+      </div>
+      {open && (
+        <p className="mt-2 rounded-lg bg-stone-100 px-3 py-2 text-xs text-stone-700">
+          <span className="font-medium">{open.label}:</span> {open.help}
+        </p>
+      )}
+    </div>
   );
 }

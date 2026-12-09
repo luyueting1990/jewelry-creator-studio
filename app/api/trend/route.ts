@@ -60,6 +60,8 @@ Return JSON with:
 - moves: camera angles, lens, cuts, transitions and pacing, concretely
 - feel: lighting, setting, styling, mood
 - music: the kind of audio and how it is cut to the visuals (no song names)
+- hashtags: 3-5 real hashtags people use for this kind of video (without #)
+- search: a short phrase that finds real examples of this format on TikTok
 - recipe: a 3-4 shot plan for an 8-second vertical Reel that recreates this format with the brand's own jewelry as the hero ("Shot 1 (0-2s): ... Cut to Shot 2 ..."), keeping what makes it work`,
   });
   try {

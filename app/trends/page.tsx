@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { trendToStoryline, type Trend } from "@/lib/trends";
+import { exampleLinks, trendToStoryline, type Trend } from "@/lib/trends";
 
 const LIB_KEY = "npb-trend-library";
 type Saved = Trend & { id: string; source: string };
@@ -197,6 +197,31 @@ function TrendCard({
       {t.why && <p className="mt-1 text-xs text-stone-500">{t.why}</p>}
       <p className="mt-2">
         <span className="font-medium">Hook:</span> {t.hook}
+      </p>
+      {t.hashtags && t.hashtags.length > 0 && (
+        <p className="mt-2 flex flex-wrap gap-1.5">
+          {t.hashtags.map((h) => {
+            const tag = h.replace(/^#/, "").replace(/[^\w]/g, "");
+            return (
+              <a
+                key={tag}
+                href={`https://www.instagram.com/explore/tags/${tag}/`}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-full bg-nwb-lilac/50 px-2 py-0.5 text-xs hover:bg-nwb-lilac"
+              >
+                #{tag}
+              </a>
+            );
+          })}
+        </p>
+      )}
+      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        {exampleLinks(t).map((l) => (
+          <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="underline">
+            {l.label} ↗
+          </a>
+        ))}
       </p>
       {open && (
         <div className="mt-2 space-y-1 text-stone-700">

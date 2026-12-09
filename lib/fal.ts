@@ -62,7 +62,7 @@ export async function submitCut(urls: string[], seconds: number[]): Promise<stri
         body: JSON.stringify({ video_url: url, start_time: 0.4, duration: len }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json?.video?.url) throw new Error(`Couldn't trim shot ${i + 1}`);
+      if (!res.ok || !json?.video?.url) throw new Error(`Couldn't trim shot ${i + 1}: ${res.status} ${JSON.stringify(json.detail ?? json).slice(0, 200)}`);
       return json.video.url as string;
     }),
   );

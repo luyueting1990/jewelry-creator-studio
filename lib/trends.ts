@@ -25,7 +25,8 @@ export function exampleLinks(t: Trend): { label: string; url: string }[] {
   const q = encodeURIComponent(/jewel|earring|ring|necklace|bracelet|charm|chain/i.test(base) ? base : `${base} jewelry`);
   const tags = (t.hashtags ?? []).map((h) => h.replace(/^#/, "").replace(/[^\w]/g, "")).filter(Boolean);
   return [
-    { label: "See examples on TikTok", url: `https://www.tiktok.com/search/video?q=${q}` },
+    // Hashtag pages only show videos tagged with that exact tag, unlike TikTok search, which drifts off topic.
+    ...(tags[0] ? [{ label: `#${tags[0]} on TikTok`, url: `https://www.tiktok.com/tag/${tags[0]}` }] : []),
     ...(tags[0] ? [{ label: `#${tags[0]} on Instagram`, url: `https://www.instagram.com/explore/tags/${tags[0]}/` }] : []),
     { label: "See examples on YouTube Shorts", url: `https://www.youtube.com/results?search_query=${q}+shorts` },
   ];

@@ -140,7 +140,7 @@ export async function POST(request: Request) {
       );
       const tags = elementUrls.map((_, i) => `@Element${i + 1}`).join(" and ");
       const falId = await submitReferenceVideo({
-        rules: `The jewelry is ${tags}: keep it exactly as in its reference images (same shape, lines, color, size), never redesigned.${images.length ? " The model looks like @Image1." : ""}`,
+        rules: `The jewelry is ${tags}: keep it exactly as in its reference images (same shape, lines, color, size), never redesigned, with nothing drawn on or over it. Photorealistic fashion film, no graphics or effects.${images.length ? " The model looks like @Image1." : ""}`,
         prompt: finalText,
         elements: elementUrls,
         images,

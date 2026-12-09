@@ -41,7 +41,9 @@ export async function POST(request: Request) {
   const pass = uid ? framePass(uid, imageHash) : undefined;
 
   const { brief, storyline, revision } = body.data;
-  const motion = MOTIONS.find((m) => m.id === body.data.motion);
+  const picked = MOTIONS.find((m) => m.id === body.data.motion && m.id !== "ref");
+  const fromRef = brief.camera && brief.camera !== "static" ? `Copy the reference's camera movement, action and pacing: ${brief.camera}.` : "";
+  const motion = picked ?? (fromRef ? { prompt: fromRef } : undefined);
   const prompt = [
     motion
       ? `A creative 5-second jewelry video made from this photo. Motion: ${motion.prompt}`

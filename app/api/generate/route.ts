@@ -3,10 +3,10 @@ import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
 import { ANGLES } from "@/lib/motion";
 import { checkShootPass, framePass, hashImage, shootPass } from "@/lib/pass";
 import { BriefSchema, JEWELRY, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor, stackingLine } from "@/lib/brief";
-import { ASPECT_RATIOS, fileToPart, generateImage, hasGeminiKey, type AspectRatio, type Part } from "@/lib/gemini";
+import { ASPECT_RATIOS, checkJewelryMatch, dataUrlToPart, describePiece, fileToPart, generateImage, hasGeminiKey, type AspectRatio, type Part } from "@/lib/gemini";
 import { z } from "zod";
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 const SHOT_COUNT = 4;
 const MAX_PHOTOS_PER_PIECE = 4;
@@ -132,12 +132,22 @@ Lighting: ${b.lighting}. Framing: ${b.framing}. Pose: ${b.pose}. Background: ${b
 Color palette: ${b.palette.join(", ")}. Mood: ${b.mood}.
 No text, logos or watermarks.`;
 
+  // An exact written blueprint of each piece keeps the image model from redesigning it.
+  const photoParts = await Promise.all(pieces.map((p) => Promise.all(p.photos.map(fileToPart))));
+  const blueprints = await Promise.all(
+    pieces.map((p, i) => describePiece(p.mismatched ? "mismatched earring pair" : p.type, photoParts[i]).catch(() => "")),
+  );
+  const blueprintText = blueprints
+    .map((d, i) => (d ? `PIECE ${i + 1} exact description (follow it to the letter): ${d}` : ""))
+    .filter(Boolean)
+    .join("\n");
+
   const referenceParts: Part[] = [];
   for (const [i, p] of pieces.entries()) {
     const label = p.mismatched
       ? `PIECE ${i + 1} (mismatched earring pair: the two earrings are different designs; put one on each ear exactly as shown and never make them match; show both ears):`
       : `PIECE ${i + 1} (${p.type}):`;
-    referenceParts.push({ text: label }, ...(await Promise.all(p.photos.map(fileToPart))));
+    referenceParts.push({ text: label }, ...photoParts[i]);
   }
   if (outfitPhotos.length) {
     referenceParts.push({ text: "OUTFIT:" }, ...(await Promise.all(outfitPhotos.map(fileToPart))));
@@ -162,9 +172,34 @@ No text, logos or watermarks.`;
   const slots = only === null ? [...Array(count).keys()] : [only];
   const anglePrompt = ANGLES.find((a) => a.id === form.get("angle") && a.id !== "auto")?.prompt.replace("Camera angle:", "Camera angle for this photo (overrides the angle in the shot direction):");
   const change = (anglePrompt ? `\n${anglePrompt}` : "") + (revision ? `\nRevision requested by the user, apply it while keeping everything else: ${revision}` : "");
-  const results = await Promise.allSettled(
-    slots.map((i) => generateImage([{ text: `${prompt}\n${variations[i]}${change}` }, ...referenceParts], aspect)),
-  );
+  const finalCheck =
+    "Final check before you answer: the jewelry must be an exact copy of the PIECE photos and descriptions: same silhouette, same lines and curves, open shapes stay open, same number of elements, same metal color, same thickness and same size. Never add stones, chains, outlines or details, never complete or simplify the design, never mirror it into a different design. If the shot direction conflicts with this, keep the jewelry exact and change the shot.";
+  const allProductParts = photoParts.flat();
+  const shoot = async (i: number): Promise<string> => {
+    const parts = (extra: string): Part[] => [
+      ...referenceParts,
+      { text: `${prompt}\n${blueprintText}\n${variations[i]}${change}${extra}` },
+      { text: finalCheck },
+    ];
+    const first = await generateImage(parts(""), aspect);
+    // Check the jewelry against the product photos; redraw once with the exact mistakes if it drifted.
+    const verdict = await checkJewelryMatch(allProductParts, first).catch(() => ({ match: true, problems: "" }));
+    if (verdict.match) return first;
+    // Edit the first photo rather than starting over, so only the jewelry changes.
+    return generateImage(
+      [
+        ...referenceParts,
+        { text: "PHOTO TO FIX:" },
+        dataUrlToPart(first),
+        {
+          text: `Edit the PHOTO TO FIX: keep the person, pose, outfit, light and background exactly as they are, and redraw only the jewelry so it is an exact copy of the PIECE photos. Mistakes to fix: ${verdict.problems || "the jewelry does not match the PIECE photos"}.\n${blueprintText}`,
+        },
+        { text: finalCheck },
+      ],
+      aspect,
+    ).catch(() => first);
+  };
+  const results = await Promise.allSettled(slots.map(shoot));
 
   const stamp = Date.now();
   const shots = results.map((r, k) =>

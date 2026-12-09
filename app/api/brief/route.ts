@@ -1,3 +1,4 @@
+import { readReferenceLink } from "@/lib/product-link";
 import { checkLimit } from "@/lib/limits";
 import { BriefSchema, JEWELRY, PiecesSchema, maxPiecesFor, bodiesFor, listPieces, piecesScale, type Brief, type Piece } from "@/lib/brief";
 import { fileToPart, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
@@ -92,7 +93,18 @@ export async function POST(request: Request) {
   const parts: Part[] = [{ text: instructions(pieces, noModel) }];
   if (scene) parts.push({ text: `The user described the setting they want; follow it for background, props and arrangement: ${scene}` });
   if (hasFile) parts.push(await fileToPart(reference));
-  if (link) parts.push({ text: `Style reference link (use its caption and context if you cannot open it): ${link}` });
+  let linkNote = "";
+  if (link && !hasFile) {
+    const found = await readReferenceLink(link);
+    if (found.media.length) {
+      parts.push({ text: "Style reference from the user's link:" });
+      for (const m of found.media) parts.push({ inline_data: { mime_type: m.mime, data: m.data } });
+      if (found.text) parts.push({ text: `Its caption: ${found.text}` });
+    } else {
+      linkNote = "Couldn't open that link (the app hides it). For the video to follow your example, upload the video or a screenshot instead.";
+      if (found.text) parts.push({ text: `Style reference caption from the user's link: ${found.text}` });
+    }
+  }
   if (storyline) {
     parts.push({
       text: `The user also wrote this storyline for the video. Design the look to fit it, and set camera to a 5-second shot plan that tells it (movement, what happens, pacing): ${storyline}`,
@@ -102,7 +114,7 @@ export async function POST(request: Request) {
   try {
     const raw = await generateJson(parts);
     const brief = BriefSchema.parse(raw);
-    return Response.json({ brief, scale, demo: false });
+    return Response.json({ brief, scale, demo: false, note: linkNote || undefined });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     return Response.json({ error: `Couldn't read the reference: ${message}` }, { status: 502 });

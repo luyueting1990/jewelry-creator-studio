@@ -46,6 +46,38 @@ export async function generateJson(parts: Part[]): Promise<unknown> {
   return JSON.parse(text);
 }
 
+/** Writes an exact, reproducible description of one jewelry piece from its photos. */
+export async function describePiece(type: string, photos: Part[]): Promise<string> {
+  const json = await call(
+    TEXT_MODEL,
+    [
+      ...photos,
+      {
+        text: `These photos show one ${type} (some may show it worn). Describe ONLY the ${type}, so an artist who cannot see the photos could reproduce it exactly. Cover: overall silhouette and what it depicts; every element in order from the top (how it attaches) to the bottom; material and color; finish (shiny, matte, hammered); thickness of wire or parts; size relative to the ear, finger, wrist or neck; asymmetry; anything it is NOT (for example: no stones, no chain). Plain sentences, at most 90 words. No praise, no people.`,
+      },
+    ],
+    { temperature: 0.2 },
+  );
+  return (json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "").trim().slice(0, 900);
+}
+
+/** Compares a generated shot's jewelry with the product photos. */
+export async function checkJewelryMatch(
+  productParts: Part[],
+  shotDataUrl: string,
+): Promise<{ match: boolean; problems: string }> {
+  const json = (await generateJson([
+    { text: "PRODUCT photos (the real jewelry):" },
+    ...productParts,
+    { text: "GENERATED photo:" },
+    dataUrlToPart(shotDataUrl),
+    {
+      text: `Is the jewelry in the GENERATED photo the same design as in the PRODUCT photos? Be strict about silhouette, every line and curve, open versus closed shapes, number of elements, added or missing parts, metal color and thickness. Ignore the person, pose, lighting and background. Answer JSON {"match": true|false, "problems": "the specific differences, or empty"}.`,
+    },
+  ])) as { match?: boolean; problems?: string };
+  return { match: json.match !== false, problems: String(json.problems ?? "").slice(0, 400) };
+}
+
 /** Asks the image model for one image and returns it as a data URL. */
 export const ASPECT_RATIOS = ["4:5", "1:1", "9:16"] as const;
 export type AspectRatio = (typeof ASPECT_RATIOS)[number];

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { ScaleResult } from "@/lib/scale-check";
+import { useOwner } from "./useOwner";
 
 export type Shot = { id: string; slot: number; url: string | null; demo: boolean; error?: string };
 export type Check = ScaleResult | { skipped: string };
@@ -76,7 +77,8 @@ export function ShotCard({ n, versions, checks, busy, disabled, onRegenerate, on
   const shot = versions[Math.min(view, versions.length - 1)];
   const check = checks[shot.id];
   const used = versions.length - 1;
-  const left = INCLUDED_REGENERATIONS - used;
+  const owner = useOwner();
+  const left = owner ? Infinity : INCLUDED_REGENERATIONS - used;
 
   async function loadIdeas() {
     setLoadingIdeas(true);
@@ -189,7 +191,7 @@ export function ShotCard({ n, versions, checks, busy, disabled, onRegenerate, on
           </button>
         </div>
         <p className="text-xs text-stone-500">
-          {left > 0 ? `${left} of ${INCLUDED_REGENERATIONS} regenerations left for this shot.` : "No regenerations left on Basic. Plans add more."}
+          {owner ? "Unlimited regenerations (owner)." : left > 0 ? `${left} of ${INCLUDED_REGENERATIONS} regenerations left for this shot.` : "No regenerations left on Basic. Plans add more."}
         </p>
       </figcaption>
     </figure>

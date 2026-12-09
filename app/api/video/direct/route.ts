@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   const scene = String(form.get("sceneDescription") ?? "").trim().slice(0, 500);
   const storyline = String(form.get("storyline") ?? "").trim().slice(0, 1000);
   const revision = String(form.get("revision") ?? "").trim().slice(0, 300);
-  const motion = MOTIONS.find((m) => m.id === form.get("motion"));
+  const picked = MOTIONS.find((m) => m.id === form.get("motion") && m.id !== "ref");
 
   // Keep the request small: the first two photos of each piece, then model and outfit.
   const input: VideoInput[] = [];
@@ -77,7 +77,12 @@ export async function POST(request: Request) {
       !noModel && !files(form, "model").length && modelDescription ? `The model is an AI-generated person: ${modelDescription}.` : "",
       "Each PIECE image shows the real jewelry: reproduce every piece exactly (shape, color, material, size, details) and keep it identical in every frame. The ONLY jewelry in the video is the PIECE jewelry.",
       files(form, "outfit").length ? (noModel ? "Style the OUTFIT items into the scene as props." : "The model wears the OUTFIT clothes and shoes.") : "",
-      `Motion: ${motion ? motion.prompt : "slow, smooth cinematic push-in toward the jewelry."}`,
+      picked
+        ? `Motion: ${picked.prompt}`
+        : b.camera && b.camera !== "static"
+          ? `Copy the reference video's camera movement, action and pacing: ${b.camera}.`
+          : "Motion: slow, smooth cinematic push-in toward the jewelry.",
+      `Framing like the reference: ${b.framing}. Pose: ${b.pose}.`,
       cameraLine(String(form.get("angle") ?? ""), String(form.get("move") ?? "")),
       storyline ? `What happens: ${storyline}.` : "",
       `Lighting: ${b.lighting}. Background: ${b.background}. Palette: ${b.palette.join(", ")}. Mood: ${b.mood}.`,

@@ -6,6 +6,7 @@ import { exportVideo, type Resolution } from "@/lib/export-video";
 import { PhotoPicker } from "./PhotoPicker";
 import { INCLUDED_REGENERATIONS } from "./ShotCard";
 import { ChipRow } from "./ChipRow";
+import { useOwner } from "./useOwner";
 import { ANGLES, MOTIONS, MOVES } from "@/lib/motion";
 
 type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string };
@@ -29,7 +30,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
   const [versions, setVersions] = useState<Version[]>([]);
   const [view, setView] = useState(0);
   const [making, setMaking] = useState(false);
-  const [motion, setMotion] = useState<string>("push");
+  const [motion, setMotion] = useState<string>(brief.camera && brief.camera !== "static" ? "ref" : "push");
   const [pass, setPass] = useState(paidPass ?? "");
   const [help, setHelp] = useState<string | null>(null);
   const [angle, setAngle] = useState("auto");
@@ -50,7 +51,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
 
   const current = versions[view];
   const busy = versions.some((v) => v.status === "processing");
-  const left = INCLUDED_REGENERATIONS + 1 - versions.length;
+  const owner = useOwner();
+  const left = owner ? Infinity : INCLUDED_REGENERATIONS + 1 - versions.length;
 
   function poll(id: string) {
     const tick = async () => {
@@ -107,6 +109,31 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
     }
   }
 
+  /** Saves the video as it came from the AI (works on phones; no re-encoding). */
+  async function saveOriginal() {
+    if (!current?.url) return;
+    setError("");
+    try {
+      const blob = await fetch(current.url).then((r) => {
+        if (!r.ok) throw new Error(`download failed (${r.status})`);
+        return r.blob();
+      });
+      const name = `jewelry-creator-studio-video-v${view + 1}.mp4`;
+      const file = new File([blob], name, { type: "video/mp4" });
+      if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file] });
+          return;
+        } catch (e) {
+          if ((e as Error).name === "AbortError") return;
+        }
+      }
+      setDownload({ url: URL.createObjectURL(blob), name });
+    } catch (e) {
+      setError(`Couldn't save the video: ${e instanceof Error ? e.message : "unknown error"}`);
+    }
+  }
+
   async function exportCurrent() {
     if (!current?.url) return;
     setError("");
@@ -120,7 +147,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
       });
       setDownload({ url: URL.createObjectURL(blob), name: `jewelry-creator-studio-video-v${view + 1}-${resolution}.mp4` });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Export failed.");
+      setError(
+        `Export failed${e instanceof Error && e.message ? `: ${e.message}` : ""}. Phones often run out of memory for 2K/4K; use Save video, or export on a computer.`,
+      );
     } finally {
       setExporting(null);
     }
@@ -206,7 +235,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
                 </button>
               </div>
               <p className="text-xs text-stone-500">
-                {left > 0 ? `${left} of ${INCLUDED_REGENERATIONS} video regenerations left.` : "No regenerations left on Basic. Plans add more."}
+                {owner ? "Unlimited remakes (owner)." : left > 0 ? `${left} of ${INCLUDED_REGENERATIONS} video regenerations left.` : "No regenerations left on Basic. Plans add more."}
               </p>
             </div>
 
@@ -231,7 +260,17 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
             )}
 
             <div className="space-y-2">
-              <p className="font-medium">Export</p>
+              <p className="font-medium">Save</p>
+              <button
+                type="button"
+                onClick={saveOriginal}
+                disabled={!current?.url}
+                className="rounded-full bg-black px-4 py-2 text-xs font-medium text-white disabled:opacity-40"
+              >
+                Save video
+              </button>
+              <p className="text-xs text-stone-500">On a phone, choose Save Video to put it in Photos.</p>
+              <p className="pt-2 font-medium">Export in 2K or 4K, with music</p>
               <div className="inline-flex rounded-full border border-stone-300 p-1 text-xs" role="tablist">
                 {(["2k", "4k"] as const).map((r) => (
                   <button
@@ -261,7 +300,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
                   </a>
                 )}
               </div>
-              <p className="text-xs text-stone-500">Export runs in your browser; 4K takes a minute or two.</p>
+              <p className="text-xs text-stone-500">Runs in your browser and works best on a computer; 4K takes a minute or two.</p>
             </div>
           </div>
         </div>

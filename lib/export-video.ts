@@ -27,6 +27,9 @@ async function ffmpeg(): Promise<FFmpeg> {
     });
     return ff;
   })();
+  loading.catch(() => {
+    loading = null; // let the next export try loading again
+  });
   return loading;
 }
 

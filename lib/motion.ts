@@ -1,5 +1,6 @@
 /** Creative motion styles for the 5-second video, written for jewelry. */
 export const MOTIONS = [
+  { id: "ref", label: "Match my reference", help: "Copies the camera moves, pacing and action from the reference post or video (or storyline) you added in step 3.", prompt: "" },
   { id: "push", label: "Slow push-in", help: "The camera slowly moves closer until the jewelry fills the frame. Calm and elegant, works for anything.", prompt: "Slow, smooth cinematic push-in toward the jewelry until it fills much of the frame." },
   { id: "orbit", label: "Orbit", help: "The camera circles around the jewelry so light slides across it. Shows the piece from several angles.", prompt: "The camera glides in a smooth half-circle orbit around the jewelry, light sliding across its surface." },
   { id: "turn", label: "Turn to camera", help: "The model slowly turns her head to the camera, revealing the jewelry. Best for earrings and necklaces.", prompt: "The model slowly turns her head toward the camera, revealing the jewelry, then holds a confident look." },

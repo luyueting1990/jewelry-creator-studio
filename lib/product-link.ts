@@ -121,3 +121,36 @@ export async function readProductPage(url: URL): Promise<ProductPage> {
     variants: variants.length > 1 ? variants : [],
   };
 }
+
+
+/**
+ * Best-effort read of a social post link (Instagram, TikTok, Pinterest…): its preview video or image
+ * and caption. Many apps hide these from servers, so this often finds nothing; uploads always work.
+ */
+export async function readReferenceLink(raw: string): Promise<{ media: { mime: string; data: string }[]; text: string }> {
+  const url = isSafePublicUrl(raw);
+  if (!url) return { media: [], text: "" };
+  try {
+    const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return { media: [], text: "" };
+    const html = (await res.text()).slice(0, 2_000_000);
+    const text = [metaAll(html, "og:title")[0] ?? "", metaAll(html, "og:description")[0] ?? ""].join(" ").trim();
+    const videos = [...metaAll(html, "og:video:secure_url"), ...metaAll(html, "og:video"), ...metaAll(html, "og:video:url")];
+    const images = [...metaAll(html, "og:image"), ...metaAll(html, "twitter:image")];
+    const media: { mime: string; data: string }[] = [];
+    for (const candidate of [...videos.slice(0, 1), ...images.slice(0, 1)]) {
+      const target = isSafePublicUrl(new URL(abs(candidate), url).toString());
+      if (!target) continue;
+      const r = await fetch(target, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(10000) }).catch(() => null);
+      const type = r?.headers.get("content-type") ?? "";
+      if (!r?.ok || !(type.startsWith("video/") || type.startsWith("image/"))) continue;
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > 18_000_000) continue;
+      media.push({ mime: type.split(";")[0], data: buf.toString("base64") });
+      if (type.startsWith("video/")) break; // a video says more than its cover image
+    }
+    return { media, text };
+  } catch {
+    return { media: [], text: "" };
+  }
+}

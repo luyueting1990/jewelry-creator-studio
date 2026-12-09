@@ -93,6 +93,7 @@ export function Studio() {
       if (!res.ok) throw new Error(json.error);
       setBrief(json.brief);
       setScale(json.scale);
+      if (json.note) setError(json.note);
       setDemo(json.demo);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");

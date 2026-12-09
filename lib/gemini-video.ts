@@ -16,19 +16,26 @@ function key(): string {
 type Content = { type?: string; uri?: string; data?: string; mime_type?: string };
 type Interaction = { steps?: { type?: string; content?: Content[] }[]; error?: { message?: string } };
 
-/** Makes the video and returns its Files API id (e.g. "abc123"). */
+export type VideoInput = { type: "text"; text: string } | { type: "image"; data: string; mime_type: string };
+
+/** Makes the video from one start frame and returns its Files API id (e.g. "abc123"). */
 export async function makeGeminiVideo(imageDataUrl: string, prompt: string): Promise<string> {
   const match = /^data:(image\/[\w.+-]+);base64,(.+)$/.exec(imageDataUrl);
   if (!match) throw new Error("Unsupported image");
+  return makeGeminiVideoFrom([
+    { type: "image", data: match[2], mime_type: match[1] },
+    { type: "text", text: prompt },
+  ]);
+}
+
+/** Makes the video straight from labeled reference images (jewelry, model, outfit) and text. */
+export async function makeGeminiVideoFrom(input: VideoInput[]): Promise<string> {
   const res = await fetch(`${BASE}/interactions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": key() },
     body: JSON.stringify({
       model: OMNI_MODEL,
-      input: [
-        { type: "image", data: match[2], mime_type: match[1] },
-        { type: "text", text: prompt },
-      ],
+      input,
       response_format: { type: "video", aspect_ratio: "9:16", delivery: "uri" },
       background: false,
       store: true, // required by Gemini for URI delivery

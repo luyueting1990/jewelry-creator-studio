@@ -10,7 +10,10 @@ import { MOTIONS } from "@/lib/motion";
 type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string };
 
 type Props = {
-  shot: { url: string | null; n: number };
+  /** The shot to animate, or null in video mode (made straight from the jewelry photos). */
+  shot: { url: string | null; n: number } | null;
+  /** Video mode: builds the form with the jewelry, model and outfit photos. */
+  directForm?: () => FormData;
   brief: Brief;
   storyline: string;
   musicMode: "recommend" | "upload" | "none";
@@ -21,7 +24,7 @@ type Props = {
 
 const IDEAS = ["Slower push-in", "More sparkle on the jewelry", "Warmer golden light", "Model turns her head slowly"];
 
-export function VideoStudio({ shot, brief, storyline, musicMode, musicFile, pass: paidPass }: Props) {
+export function VideoStudio({ shot, directForm, brief, storyline, musicMode, musicFile, pass: paidPass }: Props) {
   const [versions, setVersions] = useState<Version[]>([]);
   const [view, setView] = useState(0);
   const [making, setMaking] = useState(false);
@@ -64,11 +67,22 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile, pass
     setError("");
     setDownload(null);
     try {
-      const res = await fetch("/api/video", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: shot.url ?? "data:image/png;base64,", brief, storyline: storyline || undefined, revision: rev || undefined, motion, pass: pass || undefined }),
-      });
+      let res: Response;
+      if (directForm) {
+        const form = directForm();
+        form.set("brief", JSON.stringify(brief));
+        form.set("storyline", storyline);
+        form.set("motion", motion);
+        if (rev) form.set("revision", rev);
+        if (pass) form.set("pass", pass);
+        res = await fetch("/api/video/direct", { method: "POST", body: form });
+      } else {
+        res = await fetch("/api/video", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image: shot?.url ?? "data:image/png;base64,", brief, storyline: storyline || undefined, revision: rev || undefined, motion, pass: pass || undefined }),
+        });
+      }
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       if (json.pass) setPass(json.pass);
@@ -110,7 +124,7 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile, pass
     <section className="rounded-2xl border border-black/10 bg-white p-4 sm:p-6">
       <h2 className="flex items-center gap-3 font-display text-2xl font-bold">
         <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black font-sans text-sm font-black text-white">▶</span>
-        Video from shot {shot.n}
+        {shot ? `Video from shot ${shot.n}` : "Your video"}
       </h2>
       <p className="mt-2 text-sm text-stone-600">5 seconds, MP4, 30 fps. Versions preview here; export the one you like in 2K or 4K.</p>
 

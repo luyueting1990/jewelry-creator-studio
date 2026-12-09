@@ -1,0 +1,103 @@
+import { checkLimit } from "@/lib/limits";
+import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
+import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor } from "@/lib/brief";
+import { hasGeminiKey } from "@/lib/gemini";
+import { makeGeminiVideoFrom, type VideoInput } from "@/lib/gemini-video";
+import { MOTIONS } from "@/lib/motion";
+import { checkShootPass, shootPass } from "@/lib/pass";
+import { z } from "zod";
+
+// The video is made inside this request.
+export const maxDuration = 300;
+
+const MAX_IMAGES = 8;
+
+function files(form: FormData, key: string): File[] {
+  return form.getAll(key).filter((f): f is File => f instanceof File && f.size > 0 && f.type.startsWith("image/"));
+}
+
+async function image(file: File): Promise<VideoInput> {
+  return { type: "image", data: Buffer.from(await file.arrayBuffer()).toString("base64"), mime_type: file.type };
+}
+
+/**
+ * Video mode: a 5-second video made straight from the jewelry photos (plus model and outfit),
+ * with no photo shoot first. 1 credit; remakes within 24 hours are free with the returned pass.
+ */
+export async function POST(request: Request) {
+  const limited = checkLimit(request, "video");
+  if (limited) return limited;
+  if (!hasGeminiKey()) return Response.json({ id: `demo-${Date.now()}`, demo: true });
+
+  const form = await request.formData();
+  const types = z.array(JewelryTypeSchema).min(1).max(MAX_PIECES).safeParse(JSON.parse(String(form.get("types") ?? "[]")));
+  if (!types.success) return Response.json({ error: "Add at least one piece." }, { status: 400 });
+  if (types.data.length > maxPiecesFor("free")) {
+    return Response.json({ error: "Basic combines up to 3 pieces." }, { status: 403 });
+  }
+  const brief = BriefSchema.safeParse(JSON.parse(String(form.get("brief") ?? "null")));
+  if (!brief.success) return Response.json({ error: "Create the shot brief first." }, { status: 400 });
+  const mismatched = new Set<number>(z.array(z.number().int()).catch([]).parse(JSON.parse(String(form.get("mismatched") ?? "[]"))));
+  const noModel = form.get("noModel") === "1";
+  const modelDescription = String(form.get("modelDescription") ?? "").trim().slice(0, 500);
+  const scene = String(form.get("sceneDescription") ?? "").trim().slice(0, 500);
+  const storyline = String(form.get("storyline") ?? "").trim().slice(0, 1000);
+  const revision = String(form.get("revision") ?? "").trim().slice(0, 300);
+  const motion = MOTIONS.find((m) => m.id === form.get("motion"));
+
+  // Keep the request small: the first two photos of each piece, then model and outfit.
+  const input: VideoInput[] = [];
+  let count = 0;
+  const add = async (label: string, list: File[]) => {
+    const room = list.slice(0, Math.max(0, MAX_IMAGES - count));
+    if (!room.length) return;
+    input.push({ type: "text", text: label });
+    for (const f of room) input.push(await image(f));
+    count += room.length;
+  };
+  for (const [i, type] of types.data.entries()) {
+    const photos = files(form, `product${i}`).slice(0, 2);
+    if (!photos.length) return Response.json({ error: "Add photos for each piece." }, { status: 400 });
+    await add(
+      mismatched.has(i)
+        ? `PIECE ${i + 1} (mismatched earring pair: one on each ear exactly as shown, never matching):`
+        : `PIECE ${i + 1} (${type}):`,
+      photos,
+    );
+  }
+  if (!noModel) await add("MODEL (use only for the person, ignore any jewelry she wears):", files(form, "model").slice(0, 2));
+  await add("OUTFIT (clothes or shoes; never jewelry):", files(form, "outfit").slice(0, 2));
+
+  const b = brief.data;
+  const wearing = listPieces(types.data.map((type) => ({ type })));
+  input.push({
+    type: "text",
+    text: [
+      `A creative, photorealistic 5-second vertical jewelry video of ${noModel ? `${wearing}, with no person in the shot${scene ? `. Setting: ${scene}` : ""}` : `a model wearing ${wearing}`}.`,
+      !noModel && !files(form, "model").length && modelDescription ? `The model is an AI-generated person: ${modelDescription}.` : "",
+      "Each PIECE image shows the real jewelry: reproduce every piece exactly (shape, color, material, size, details) and keep it identical in every frame. The ONLY jewelry in the video is the PIECE jewelry.",
+      files(form, "outfit").length ? (noModel ? "Style the OUTFIT items into the scene as props." : "The model wears the OUTFIT clothes and shoes.") : "",
+      `Motion: ${motion ? motion.prompt : "slow, smooth cinematic push-in toward the jewelry."}`,
+      storyline ? `What happens: ${storyline}.` : "",
+      `Lighting: ${b.lighting}. Background: ${b.background}. Palette: ${b.palette.join(", ")}. Mood: ${b.mood}.`,
+      "No text, logos or watermarks.",
+      revision ? `Change requested by the user: ${revision}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  });
+
+  const uid = await currentUserId();
+  const charged = !(uid && checkShootPass(uid, String(form.get("pass") ?? "")));
+  if (charged) {
+    const refused = await chargeCredits(1, "video");
+    if (refused) return refused;
+  }
+  try {
+    const id = `g-${await makeGeminiVideoFrom(input)}`;
+    return Response.json({ id, demo: false, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
+  } catch (err) {
+    if (charged) await refundCredits(1, "video failed");
+    return Response.json({ error: err instanceof Error ? err.message : "Couldn't make the video" }, { status: 502 });
+  }
+}

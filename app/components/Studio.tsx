@@ -111,10 +111,25 @@ export function Studio() {
     outfit.forEach((f) => form.append("outfit", f));
     form.set("brief", JSON.stringify(brief));
     form.set("scale", scale);
-    form.set("aspect", makeMode === "video" ? "9:16" : aspect);
+    form.set("aspect", aspect);
     form.set("count", String(count));
-    if (makeMode === "video") form.set("forVideo", "1");
     if (shootPass) form.set("pass", shootPass);
+    return form;
+  }
+
+  /** Video mode: jewelry, model and outfit photos for a video made with no photo shoot first. */
+  function videoForm(): FormData {
+    const form = new FormData();
+    pieces.forEach((p, i) => p.photos.slice(0, 2).forEach((f) => form.append(`product${i}`, f)));
+    form.set("types", JSON.stringify(pieces.map((p) => p.type)));
+    form.set("mismatched", JSON.stringify(pieces.flatMap((p, i) => (p.mismatched ? [i] : []))));
+    if (modelMode === "photos") model.slice(0, 2).forEach((f) => form.append("model", f));
+    else if (modelMode === "ai") form.set("modelDescription", modelDescription);
+    else {
+      form.set("noModel", "1");
+      form.set("sceneDescription", sceneDescription);
+    }
+    outfit.slice(0, 2).forEach((f) => form.append("outfit", f));
     return form;
   }
 
@@ -170,10 +185,10 @@ export function Studio() {
     try {
       const form = shotForm();
       form.delete("pass"); // a new shoot is paid for, not regenerated
-      const { shots: list, videoPass } = await postShots(form);
+      const { shots: list } = await postShots(form);
       setShots(list.map((s) => [s]));
       window.dispatchEvent(new Event("jcs-credits-changed"));
-      setVideoShot(makeMode === "video" && list[0]?.url ? { shot: list[0], n: 1, pass: videoPass } : null);
+      setVideoShot(null);
       setSaveNote("");
       void persist(list, () => 1, undefined, null);
       setChecks({});
@@ -507,9 +522,10 @@ export function Studio() {
             </>
           ) : (
             <p className="mt-3 text-xs text-stone-500">
-              Makes one vertical opening frame, then you pick a motion style and film it. 1 shoot covers the frame and its video; remakes are free.
+              Made straight from your jewelry photos, with no photo shoot first. 1 shoot per video; remakes with a new style are free.
             </p>
           )}
+          {makeMode === "photos" && (
           <button
             type="button"
             disabled={busy !== null}
@@ -517,13 +533,10 @@ export function Studio() {
             className="mt-4 rounded-full bg-stone-900 px-6 py-3 text-sm font-medium text-white transition hover:bg-stone-700 disabled:opacity-40"
           >
             {busy === "shots"
-              ? makeMode === "video"
-                ? "Making the opening frame… (about 20 seconds)"
-                : `Shooting ${count} ${count === 1 ? "photo" : "photos"}… (about 30 seconds)`
-              : makeMode === "video"
-                ? "Start the video (1 shoot)"
-                : `Generate ${count} ${count === 1 ? "photo" : "photos"} (1 shoot)`}
+              ? `Shooting ${count} ${count === 1 ? "photo" : "photos"}… (about 30 seconds)`
+              : `Generate ${count} ${count === 1 ? "photo" : "photos"} (1 shoot)`}
           </button>
+          )}
         </section>
       )}
 
@@ -546,14 +559,26 @@ export function Studio() {
                 onIdeas={ideasFor}
                 onVideo={(shot) => setVideoShot({ shot, n: i + 1 })}
                 isVideoShot={videoShot?.n === i + 1}
-                aspect={makeMode === "video" ? "9:16" : aspect}
+                aspect={aspect}
               />
             ))}
           </div>
         </section>
       )}
 
-      {videoShot && brief && (
+      {makeMode === "video" && brief && (
+        <VideoStudio
+          key={`direct-${JSON.stringify(brief).length}`}
+          shot={null}
+          directForm={videoForm}
+          brief={brief}
+          storyline={storyline}
+          musicMode={musicMode}
+          musicFile={musicMode === "upload" ? (musicFiles[0] ?? null) : null}
+        />
+      )}
+
+      {makeMode === "photos" && videoShot && brief && (
         <VideoStudio
           key={videoShot.shot.id}
           shot={{ url: videoShot.shot.url, n: videoShot.n }}

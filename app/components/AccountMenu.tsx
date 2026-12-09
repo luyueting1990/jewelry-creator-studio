@@ -68,7 +68,7 @@ export function AccountMenu() {
         </span>
         {balance !== null && (
           <span>
-            {balance} {balance === 1 ? "shoot" : "shoots"}
+            {balance >= 999 ? "Unlimited" : `${balance} ${balance === 1 ? "shoot" : "shoots"}`}
           </span>
         )}
         <span aria-hidden="true" className="text-xs">▾</span>

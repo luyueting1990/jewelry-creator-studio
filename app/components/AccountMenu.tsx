@@ -9,7 +9,6 @@ export function AccountMenu() {
   const supabase = supabaseBrowser();
   const [email, setEmail] = useState<string | null | undefined>(undefined);
   const [balance, setBalance] = useState<number | null>(null);
-  const [buying, setBuying] = useState(false);
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -48,18 +47,6 @@ export function AccountMenu() {
     return () => window.removeEventListener("jcs-credits-changed", load);
   }, [email]);
 
-  async function buy() {
-    setBuying(true);
-    try {
-      const res = await fetch("/api/checkout", { method: "POST" });
-      const json = await res.json();
-      if (json.url) window.location.href = json.url;
-      else alert(json.error ?? "Couldn't open checkout.");
-    } finally {
-      setBuying(false);
-    }
-  }
-
   if (!supabase || email === undefined) return null;
   if (!email) {
     return (
@@ -93,14 +80,13 @@ export function AccountMenu() {
             <strong>{balance ?? "–"}</strong> {balance === 1 ? "shoot" : "shoots"} left
             <span className="block text-xs text-stone-500">1 shoot = 4 photos or 1 video</span>
           </p>
-          <button
-            type="button"
-            onClick={buy}
-            disabled={buying}
-            className="mb-1 w-full rounded-full bg-black px-3 py-2 text-left font-medium text-white disabled:opacity-40"
+          <Link
+            href="/account#buy"
+            onClick={() => setOpen(false)}
+            className="mb-1 block w-full rounded-full bg-black px-3 py-2 font-medium text-white"
           >
-            {buying ? "Opening checkout…" : "Buy 5 more shoots · $5"}
-          </button>
+            Buy more shoots
+          </Link>
           <Link href="/library" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 hover:bg-stone-100">
             My shoots
           </Link>

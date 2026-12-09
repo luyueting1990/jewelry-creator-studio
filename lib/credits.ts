@@ -2,7 +2,7 @@ import { supabaseAdmin } from "./supabase/admin";
 import { hasSupabase } from "./supabase/config";
 import { supabaseServer } from "./supabase/server";
 
-export const PACK = { credits: 5, priceCents: 500, name: "5 shoots" } as const;
+export { PACKS, type PackId } from "./packs";
 export const STARTING_CREDITS = 3;
 
 /** The signed-in user's id from the request cookies, or null. */

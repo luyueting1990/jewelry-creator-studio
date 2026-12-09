@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { dollars, PACKS, type PackId } from "@/lib/packs";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
 type CreditEvent = { id: string; delta: number; reason: string; created_at: string; stripe_session: string | null };
@@ -9,7 +10,6 @@ type CreditEvent = { id: string; delta: number; reason: string; created_at: stri
 const REASON: Record<string, string> = {
   shoot: "Shoot (4 photos)",
   video: "Video",
-  purchase: "Bought 5 shoots · $5",
   "shoot failed": "Refund: shoot failed",
   "video failed": "Refund: video failed",
 };
@@ -19,7 +19,7 @@ export default function Account() {
   const [email, setEmail] = useState<string | null | undefined>(undefined);
   const [balance, setBalance] = useState<number | null>(null);
   const [events, setEvents] = useState<CreditEvent[]>([]);
-  const [buying, setBuying] = useState(false);
+  const [buying, setBuying] = useState<PackId | null>(null);
 
   useEffect(() => {
     if (!supabase) return;
@@ -39,15 +39,19 @@ export default function Account() {
     });
   }, [supabase]);
 
-  async function buy() {
-    setBuying(true);
+  async function buy(pack: PackId) {
+    setBuying(pack);
     try {
-      const res = await fetch("/api/checkout", { method: "POST" });
+      const res = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pack }),
+      });
       const json = await res.json();
       if (json.url) window.location.href = json.url;
       else alert(json.error ?? "Couldn't open checkout.");
     } finally {
-      setBuying(false);
+      setBuying(null);
     }
   }
 
@@ -83,9 +87,6 @@ export default function Account() {
       <section className="rounded-2xl border border-black/10 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-xl font-bold">Credit balance</h2>
-          <button type="button" onClick={buy} disabled={buying} className="rounded-full bg-black px-4 py-2 text-sm font-medium text-white disabled:opacity-40">
-            {buying ? "Opening checkout…" : "Buy 5 more shoots · $5"}
-          </button>
         </div>
         <p className="mt-3 font-display text-4xl font-black">
           {balance ?? "–"} <span className="font-sans text-base font-normal text-stone-500">shoots left</span>
@@ -93,6 +94,25 @@ export default function Account() {
         <p className="mt-1 text-xs text-stone-500">
           1 shoot = 4 photos or 1 video. Regenerating a photo or revising a video is included (3 times each).
         </p>
+        <h3 id="buy" className="mt-5 text-sm font-semibold">Buy more shoots</h3>
+        <div className="mt-2 grid gap-3 sm:grid-cols-3">
+          {PACKS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => buy(p.id)}
+              disabled={buying !== null}
+              className="rounded-xl border border-black/15 p-4 text-left transition hover:border-black disabled:opacity-40"
+            >
+              <span className="block font-display text-2xl font-black">{p.credits}</span>
+              <span className="block text-sm">shoots</span>
+              <span className="mt-2 block font-semibold">{dollars(p.priceCents)}</span>
+              <span className="block text-xs text-stone-500">
+                {buying === p.id ? "Opening checkout…" : "note" in p ? p.note : `${dollars(p.priceCents / p.credits)} each`}
+              </span>
+            </button>
+          ))}
+        </div>
         <h3 className="mt-5 text-sm font-semibold">History</h3>
         {events.length === 0 ? (
           <p className="mt-2 text-sm text-stone-500">No activity yet. New accounts start with 3 free shoots.</p>
@@ -101,7 +121,7 @@ export default function Account() {
             {events.map((e) => (
               <li key={e.id} className="flex justify-between gap-3 py-2">
                 <span>
-                  {REASON[e.reason] ?? e.reason}
+                  {e.reason === "purchase" ? `Bought ${e.delta} shoots` : (REASON[e.reason] ?? e.reason)}
                   <span className="block text-xs text-stone-500">{new Date(e.created_at).toLocaleString()}</span>
                 </span>
                 <span className={`font-semibold ${e.delta > 0 ? "text-green-700" : ""}`}>
@@ -122,7 +142,9 @@ export default function Account() {
         <p className="mt-3 text-sm">
           {purchases.length === 0
             ? "No purchases yet."
-            : `${purchases.length} ${purchases.length === 1 ? "purchase" : "purchases"} · $${purchases.length * 5} total. Stripe emails a receipt for each one.`}
+            : `${purchases.length} ${purchases.length === 1 ? "purchase" : "purchases"} · ${dollars(
+                purchases.reduce((sum, e) => sum + (PACKS.find((p) => p.credits === e.delta)?.priceCents ?? 0), 0),
+              )} total. Stripe emails a receipt for each one.`}
         </p>
       </section>
     </main>

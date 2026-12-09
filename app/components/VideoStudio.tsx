@@ -9,7 +9,7 @@ import { ChipRow } from "./ChipRow";
 import { useOwner } from "./useOwner";
 import { ANGLES, MOTIONS, MOVES } from "@/lib/motion";
 
-type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string };
+type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string; concept?: string };
 
 type Props = {
   /** The shot to animate, or null in video mode (made straight from the jewelry photos). */
@@ -30,7 +30,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
   const [versions, setVersions] = useState<Version[]>([]);
   const [view, setView] = useState(0);
   const [making, setMaking] = useState(false);
-  const [motion, setMotion] = useState<string>(brief.camera && brief.camera !== "static" ? "ref" : "push");
+  const [motion, setMotion] = useState<string>("director");
   const [pass, setPass] = useState(paidPass ?? "");
   const [help, setHelp] = useState<string | null>(null);
   const [angle, setAngle] = useState("auto");
@@ -96,7 +96,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       if (json.pass) setPass(json.pass);
-      const v: Version = { id: json.id, status: "processing", url: null, demo: json.demo, revision: rev || undefined };
+      const v: Version = { id: json.id, status: "processing", url: null, demo: json.demo, revision: rev || undefined, concept: json.concept };
       setVersions((all) => {
         setView(all.length);
         return [...all, v];
@@ -219,6 +219,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
                 ›
               </button>
             </div>
+            {current?.concept && <p className="text-center text-xs font-medium text-stone-700">✨ {current.concept}</p>}
             {current?.revision && <p className="text-center text-xs text-stone-500">“{current.revision}”</p>}
           </div>
 

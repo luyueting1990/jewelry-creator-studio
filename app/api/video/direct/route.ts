@@ -4,6 +4,7 @@ import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor } 
 import { hasGeminiKey } from "@/lib/gemini";
 import { makeGeminiVideoFrom, type VideoInput } from "@/lib/gemini-video";
 import { MOTIONS, cameraLine } from "@/lib/motion";
+import { directVideo } from "@/lib/director";
 import { checkShootPass, shootPass } from "@/lib/pass";
 import { z } from "zod";
 
@@ -44,7 +45,8 @@ export async function POST(request: Request) {
   const storyline = String(form.get("storyline") ?? "").trim().slice(0, 1000);
   const revision = String(form.get("revision") ?? "").trim().slice(0, 300);
   const secs = form.get("seconds") === "8" ? 8 : 5;
-  const picked = MOTIONS.find((m) => m.id === form.get("motion") && m.id !== "ref");
+  const picked = MOTIONS.find((m) => m.id === form.get("motion") && m.prompt);
+  const useDirector = form.get("motion") === "director";
 
   // Keep the request small: the first two photos of each piece, then model and outfit.
   const input: VideoInput[] = [];
@@ -71,6 +73,17 @@ export async function POST(request: Request) {
 
   const b = brief.data;
   const wearing = listPieces(types.data.map((type) => ({ type })));
+  const plan = useDirector
+    ? await directVideo({
+        brief: b,
+        wearing,
+        noModel,
+        seconds: secs,
+        storyline,
+        revision,
+        photos: input.filter((p): p is Extract<VideoInput, { type: "image" }> => p.type === "image").slice(0, 3).map((p) => ({ inline_data: { mime_type: p.mime_type, data: p.data } })),
+      }).catch(() => null)
+    : null;
   input.push({
     type: "text",
     text: [
@@ -78,7 +91,9 @@ export async function POST(request: Request) {
       !noModel && !files(form, "model").length && modelDescription ? `The model is an AI-generated person: ${modelDescription}.` : "",
       "Each PIECE image shows the real jewelry: reproduce every piece exactly (shape, color, material, size, details) and keep it identical in every frame. The ONLY jewelry in the video is the PIECE jewelry.",
       files(form, "outfit").length ? (noModel ? "Style the OUTFIT items into the scene as props." : "The model wears the OUTFIT clothes and shoes.") : "",
-      picked
+      plan?.script
+        ? `Follow this shot script exactly, with hard cuts between shots: ${plan.script}`
+        : picked
         ? `Motion: ${picked.prompt}`
         : b.camera && b.camera !== "static"
           ? `Copy the reference video's camera movement, action and pacing: ${b.camera}.`
@@ -102,7 +117,7 @@ export async function POST(request: Request) {
   }
   try {
     const id = `g-${await makeGeminiVideoFrom(input)}`;
-    return Response.json({ id, demo: false, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
+    return Response.json({ id, demo: false, concept: plan?.concept, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
   } catch (err) {
     if (charged) await refundCredits(1, "video failed");
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't make the video" }, { status: 502 });

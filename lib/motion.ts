@@ -1,5 +1,6 @@
 /** Creative motion styles for the 5-second video, written for jewelry. */
 export const MOTIONS = [
+  { id: "director", label: "✨ Creative director", help: "The AI invents a new campaign idea every time: 3 or 4 creative shots with quick cuts, different angles and surprising moves, like Kive's ads. You don't have to choose anything.", prompt: "" },
   { id: "ref", label: "Match my reference", help: "Copies the camera moves, pacing and action from the reference post or video (or storyline) you added in step 3.", prompt: "" },
   { id: "push", label: "Slow push-in", help: "The camera slowly moves closer until the jewelry fills the frame. Calm and elegant, works for anything.", prompt: "Slow, smooth cinematic push-in toward the jewelry until it fills much of the frame." },
   { id: "orbit", label: "Orbit", help: "The camera circles around the jewelry so light slides across it. Shows the piece from several angles.", prompt: "The camera glides in a smooth half-circle orbit around the jewelry, light sliding across its surface." },

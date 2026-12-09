@@ -1,0 +1,33 @@
+import type { Brief } from "./brief";
+import { generateJson, type Part } from "./gemini";
+import { MOTIONS } from "./motion";
+
+/**
+ * The AI creative director: invents a bold, specific, multi-shot concept for the video,
+ * different every time, so the user doesn't have to direct it. Returns a timed script
+ * the video model renders as one clip with cuts (like a campaign reel).
+ */
+export async function directVideo(opts: {
+  brief: Brief;
+  wearing: string;
+  noModel: boolean;
+  seconds: number;
+  storyline?: string;
+  revision?: string;
+  photos?: Part[];
+}): Promise<{ concept: string; script: string }> {
+  const ideas = MOTIONS.filter((m) => m.prompt).map((m) => `${m.label}: ${m.prompt}`).join("\n");
+  const json = (await generateJson([
+    ...(opts.photos ?? []),
+    {
+      text: `You are the creative director of a bold, award-winning jewelry brand campaign for Instagram Reels (think Kive, Jacquemus, Bottega ads: wide-angle lenses close to the model, sculptural poses, hands reaching toward the lens, macro details, playful graphic moments like a pixel cursor clicking the jewelry, fast confident cuts).
+Write an original ${opts.seconds}-second vertical video concept for ${opts.noModel ? `${opts.wearing}, with no person` : `a model wearing ${opts.wearing}`}.
+Look and feel to keep: lighting ${opts.brief.lighting}; background ${opts.brief.background}; palette ${opts.brief.palette.join(", ")}; mood ${opts.brief.mood}.${opts.brief.camera && opts.brief.camera !== "static" ? ` The user's reference moves like this: ${opts.brief.camera}.` : ""}${opts.storyline ? ` The user's storyline: ${opts.storyline}.` : ""}${opts.revision ? ` The user asked to change: ${opts.revision}.` : ""}
+Rules: 3 or 4 shots with hard cuts, timed to fill exactly ${opts.seconds} seconds. Every shot has a different camera angle and a different, specific action, and at least one shot is surprising. The jewelry is the hero in every shot and must stay exactly as in the photos; never add other jewelry. No text on screen.
+Ideas you may use, remix or ignore:
+${ideas}
+Return JSON {"concept": "one short catchy sentence naming the idea", "script": "Shot 1 (0-2s): ... Cut to Shot 2 (2-4s): ... (each shot: camera angle and lens, camera move, exact action, light)"}`,
+    },
+  ])) as { concept?: string; script?: string };
+  return { concept: String(json.concept ?? "").slice(0, 200), script: String(json.script ?? "").slice(0, 1500) };
+}

@@ -6,6 +6,8 @@ import { hasFalKey, submitVideo } from "@/lib/fal";
 import { makeGeminiVideo } from "@/lib/gemini-video";
 import { hasGeminiKey } from "@/lib/gemini";
 import { MOTIONS, cameraLine } from "@/lib/motion";
+import { directVideo } from "@/lib/director";
+import { dataUrlToPart } from "@/lib/gemini";
 import { z } from "zod";
 
 // Gemini video is made inside this request, so allow up to 5 minutes.
@@ -43,9 +45,13 @@ export async function POST(request: Request) {
 
   const { brief, storyline, revision } = body.data;
   const secs = body.data.seconds ?? 5;
-  const picked = MOTIONS.find((m) => m.id === body.data.motion && m.id !== "ref");
+  const picked = MOTIONS.find((m) => m.id === body.data.motion && m.prompt);
+  const plan =
+    body.data.motion === "director"
+      ? await directVideo({ brief, wearing: "the jewelry in this photo", noModel: false, seconds: secs, storyline, revision, photos: [dataUrlToPart(body.data.image)] }).catch(() => null)
+      : null;
   const fromRef = brief.camera && brief.camera !== "static" ? `Copy the reference's camera movement, action and pacing: ${brief.camera}.` : "";
-  const motion = picked ?? (fromRef ? { prompt: fromRef } : undefined);
+  const motion = plan?.script ? { prompt: `Follow this shot script exactly, with hard cuts between shots: ${plan.script}` } : (picked ?? (fromRef ? { prompt: fromRef } : undefined));
   const prompt = [
     motion
       ? `A creative ${secs}-second jewelry video made from this photo. Motion: ${motion.prompt}`
@@ -61,7 +67,7 @@ export async function POST(request: Request) {
 
   try {
     const id = hasFalKey() ? await submitVideo(body.data.image, prompt, secs) : `g-${await makeGeminiVideo(body.data.image, prompt)}`;
-    return Response.json({ id, demo: false, pass });
+    return Response.json({ id, demo: false, pass, concept: plan?.concept });
   } catch (err) {
     if (charged) await refundCredits(1, "video failed");
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't start the video" }, { status: 502 });

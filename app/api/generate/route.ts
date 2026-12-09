@@ -1,5 +1,6 @@
 import { checkLimit } from "@/lib/limits";
 import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
+import { ANGLES } from "@/lib/motion";
 import { checkShootPass, framePass, hashImage, shootPass } from "@/lib/pass";
 import { BriefSchema, JEWELRY, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor, stackingLine } from "@/lib/brief";
 import { ASPECT_RATIOS, fileToPart, generateImage, hasGeminiKey, type AspectRatio, type Part } from "@/lib/gemini";
@@ -159,7 +160,8 @@ No text, logos or watermarks.`;
     variations[0] = `This photo is the opening frame of a short video. Shot direction, which overrides the framing, pose and lighting above: ${extra[1]} Leave a little room around the jewelry for camera movement. Keep the jewelry exactly the same.`;
   }
   const slots = only === null ? [...Array(count).keys()] : [only];
-  const change = revision ? `\nRevision requested by the user, apply it while keeping everything else: ${revision}` : "";
+  const anglePrompt = ANGLES.find((a) => a.id === form.get("angle") && a.id !== "auto")?.prompt.replace("Camera angle:", "Camera angle for this photo (overrides the angle in the shot direction):");
+  const change = (anglePrompt ? `\n${anglePrompt}` : "") + (revision ? `\nRevision requested by the user, apply it while keeping everything else: ${revision}` : "");
   const results = await Promise.allSettled(
     slots.map((i) => generateImage([{ text: `${prompt}\n${variations[i]}${change}` }, ...referenceParts], aspect)),
   );

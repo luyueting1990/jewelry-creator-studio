@@ -3,6 +3,8 @@
 import { useState } from "react";
 import type { Brief } from "@/lib/brief";
 import { PhotoPicker } from "./PhotoPicker";
+import { ChipRow } from "./ChipRow";
+import { ANGLES } from "@/lib/motion";
 import { ShotCard, type Check, type Shot } from "./ShotCard";
 import { VideoStudio } from "./VideoStudio";
 import { createShoot, saveShot } from "@/lib/library";
@@ -40,6 +42,8 @@ export function Studio() {
   const [makeMode, setMakeMode] = useState<"photos" | "video">("photos");
   const [count, setCount] = useState<1 | 2 | 4>(4);
   const [shootPass, setShootPass] = useState("");
+  const [photoAngle, setPhotoAngle] = useState("auto");
+  const [angleHelp, setAngleHelp] = useState<string | null>(null);
   const [musicMode, setMusicMode] = useState<"recommend" | "upload" | "none">("recommend");
   const [musicFiles, setMusicFiles] = useState<File[]>([]);
   const [musicRights, setMusicRights] = useState(false);
@@ -113,6 +117,7 @@ export function Studio() {
     form.set("scale", scale);
     form.set("aspect", aspect);
     form.set("count", String(count));
+    form.set("angle", photoAngle);
     if (shootPass) form.set("pass", shootPass);
     return form;
   }
@@ -519,6 +524,14 @@ export function Studio() {
                   ))}
                 </div>
               </div>
+              <ChipRow
+                title="Camera angle"
+                items={ANGLES.map((a) => (a.id === "auto" ? { ...a, help: "Each photo gets a different angle, for variety." } : { ...a, help: `${a.help} Used for every photo.` }))}
+                value={photoAngle}
+                onChange={setPhotoAngle}
+                help={angleHelp}
+                setHelp={setAngleHelp}
+              />
             </>
           ) : (
             <p className="mt-3 text-xs text-stone-500">

@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { exampleLinks, trendToStoryline, type Trend } from "@/lib/trends";
@@ -27,7 +26,6 @@ function writeLibrary(list: Saved[]) {
 }
 
 export default function TrendsPage() {
-  const router = useRouter();
   const version = useSyncExternalStore(
     (cb) => {
       listeners.add(cb);
@@ -63,7 +61,8 @@ export default function TrendsPage() {
       localStorage.setItem("npb-apply-trend", trendToStoryline(t));
       localStorage.setItem("npb-apply-trend-name", t.name);
     } catch {}
-    router.push("/#studio");
+    // A full page load guarantees the studio starts fresh and picks the trend up (client navigation could reuse old state).
+    window.location.assign("/?trend=1#studio");
   }
 
   function save(t: Trend, source: string) {

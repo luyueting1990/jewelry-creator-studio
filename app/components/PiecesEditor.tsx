@@ -13,6 +13,62 @@ const CHIP: Record<JewelryType, string> = {
   bracelet: "border-nwb-sky bg-nwb-sky text-white",
   necklace: "border-nwb-mint bg-nwb-mint",
 };
+/** Puts a transparent cutout on a white square with padding, as a JPEG product photo. */
+async function onWhite(dataUri: string, name: string): Promise<File> {
+  const img = await new Promise<HTMLImageElement>((ok, fail) => {
+    const i = new Image();
+    i.onload = () => ok(i);
+    i.onerror = fail;
+    i.src = dataUri;
+  });
+  const side = Math.round(Math.max(img.width, img.height) * 1.15);
+  const scale = Math.min(1, 1600 / side);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = Math.round(side * scale);
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const w = img.width * scale;
+  const h = img.height * scale;
+  ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+  const blob = await new Promise<Blob>((ok) => canvas.toBlob((b) => ok(b!), "image/jpeg", 0.92));
+  return new File([blob], name.replace(/\.\w+$/, "") + "-clean.jpg", { type: "image/jpeg" });
+}
+
+function CleanButton({ piece, onDone }: { piece: PieceDraft; onDone: (photos: File[]) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!piece.photos.length) return null;
+  async function clean() {
+    setBusy(true);
+    setError("");
+    try {
+      // The first photo becomes the clean close-up; the others stay as they are (they help with size).
+      const form = new FormData();
+      form.set("photo", piece.photos[0]);
+      form.set("type", piece.type);
+      const res = await fetch("/api/cutout", { method: "POST", body: form });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      const file = await onWhite(json.image, piece.photos[0].name);
+      onDone([file, ...piece.photos]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Cleanup failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="text-xs">
+      <button type="button" onClick={clean} disabled={busy} className="rounded-full border border-black px-3 py-1.5 font-medium disabled:opacity-50">
+        {busy ? "Cleaning…" : `✨ Make a clean close-up on white`}
+      </button>
+      <p className="mt-1 text-stone-500">No plain-background photo? This cuts your real {piece.type} out of the first photo (not redrawn) and adds it as photo 1.</p>
+      {error && <p className="mt-1 text-stone-700">{error}</p>}
+    </div>
+  );
+}
+
 let nextId = 1;
 export const newPiece = (type: JewelryType = "earring"): PieceDraft => ({
   id: nextId++,
@@ -214,6 +270,9 @@ export function PiecesEditor({
               files={p.photos}
               onChange={(photos) => update(p.id, { photos })}
             />
+          )}
+          {p.photos.length > 0 && !p.photos[0].name.includes("-clean") && (
+            <CleanButton piece={p} onDone={(photos) => update(p.id, { photos: p.fromLink ? photos : photos.slice(0, 4) })} />
           )}
           {p.type === "earring" && (
             <label className="flex items-start gap-3 text-sm">

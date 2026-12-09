@@ -5,10 +5,10 @@ import { useState, useSyncExternalStore } from "react";
 const KEY = "jcs-how-it-works-dismissed";
 
 const STEPS = [
-  ["Add your jewelry", "Upload 1–4 photos or paste a product link. Earrings also take their size in mm."],
-  ["Pick a model", "Your own photos, an AI model you describe, or no model for still life."],
-  ["Show the style", "A post, screenshot or video you love, or write a storyline."],
-  ["Make photos or a video", "Pick 1, 2 or 4 photos, or a 5-second video with a motion style. Regenerations are free."],
+  ["Add your jewelry", "Upload photos of your piece, or paste its link from your shop."],
+  ["Choose who wears it", "Use your own photos, describe an AI model, or show the jewelry on its own."],
+  ["Show a look you like", "Add a post or video for the style, or pick a trend. Not sure? Skip it and the AI decides."],
+  ["Get photos or a Reel", "Choose photos or an 8-second Reel. Don't love it? Remake it for free."],
 ] as const;
 
 /** A short first-visit guide above the studio, which the visitor can close for good. */

@@ -21,6 +21,7 @@ const IDEAS = ["Slower push-in", "More sparkle on the jewelry", "Warmer golden l
 export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Props) {
   const [versions, setVersions] = useState<Version[]>([]);
   const [view, setView] = useState(0);
+  const [making, setMaking] = useState(false);
   const [revision, setRevision] = useState("");
   const [resolution, setResolution] = useState<Resolution>("2k");
   const [track, setTrack] = useState<File[]>(musicFile ? [musicFile] : []);
@@ -53,6 +54,8 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Pr
   }
 
   async function make(rev: string) {
+    if (making) return;
+    setMaking(true);
     setError("");
     setDownload(null);
     try {
@@ -73,6 +76,8 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Pr
       poll(json.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start the video.");
+    } finally {
+      setMaking(false);
     }
   }
 
@@ -107,9 +112,10 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Pr
         <button
           type="button"
           onClick={() => make("")}
-          className="mt-5 rounded-full bg-black px-6 py-3 text-sm font-medium text-white"
+          disabled={making}
+          className="mt-5 rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-60"
         >
-          Make the video
+          {making ? "Filming… about 1–2 minutes, keep this page open" : "Make the video"}
         </button>
       ) : (
         <div className="mt-5 grid gap-6 sm:grid-cols-[minmax(0,240px)_1fr]">
@@ -121,7 +127,7 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Pr
                 (current.url ? (
                   <video src={current.url} controls loop playsInline className="h-full w-full object-cover" />
                 ) : (
-                  <span className="p-4">Version {view + 1} plays here once the fal.ai key is added.</span>
+                  <span className="p-4">Version {view + 1} plays here once video is turned on.</span>
                 ))}
             </div>
             <div className="flex items-center justify-center gap-2 text-sm text-stone-500">
@@ -162,10 +168,10 @@ export function VideoStudio({ shot, brief, storyline, musicMode, musicFile }: Pr
                 <button
                   type="button"
                   onClick={() => make(revision)}
-                  disabled={busy || left <= 0}
+                  disabled={busy || making || left <= 0}
                   className="rounded-full bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
                 >
-                  Regenerate
+                  {making ? "Filming…" : "Regenerate"}
                 </button>
               </div>
               <p className="text-xs text-stone-500">

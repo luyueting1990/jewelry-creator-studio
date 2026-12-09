@@ -2,9 +2,12 @@ import { checkLimit } from "@/lib/limits";
 import { chargeCredits, refundCredits } from "@/lib/credits";
 import { BriefSchema } from "@/lib/brief";
 import { hasFalKey, submitVideo } from "@/lib/fal";
+import { makeGeminiVideo } from "@/lib/gemini-video";
+import { hasGeminiKey } from "@/lib/gemini";
 import { z } from "zod";
 
-export const maxDuration = 30;
+// Gemini video is made inside this request, so allow up to 5 minutes.
+export const maxDuration = 300;
 
 const Body = z.object({
   image: z.string().startsWith("data:image/").max(4_000_000),
@@ -19,7 +22,7 @@ export async function POST(request: Request) {
   if (limited) return limited;
   const body = Body.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "Pick a shot to animate first." }, { status: 400 });
-  if (!hasFalKey()) return Response.json({ id: `demo-${Date.now()}`, demo: true });
+  if (!hasFalKey() && !hasGeminiKey()) return Response.json({ id: `demo-${Date.now()}`, demo: true });
 
   // The first video from a shot costs 1 credit; revisions are included (3, limited in the app).
   const charged = !body.data.revision;
@@ -40,7 +43,8 @@ export async function POST(request: Request) {
     .join(" ");
 
   try {
-    return Response.json({ id: await submitVideo(body.data.image, prompt), demo: false });
+    if (hasFalKey()) return Response.json({ id: await submitVideo(body.data.image, prompt), demo: false });
+    return Response.json({ id: `g-${await makeGeminiVideo(body.data.image, prompt)}`, demo: false });
   } catch (err) {
     if (charged) await refundCredits(1, "video failed");
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't start the video" }, { status: 502 });

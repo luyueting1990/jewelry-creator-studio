@@ -8,7 +8,7 @@ const STEPS = [
   ["Add your jewelry", "Upload 1–4 photos or paste a product link. Earrings also take their size in mm."],
   ["Pick a model", "Your own photos, an AI model you describe, or no model for still life."],
   ["Show the style", "A post, screenshot or video you love, or write a storyline."],
-  ["Get 4 shots", "Regenerate any shot with revision ideas, then turn your favorite into a 5-second video."],
+  ["Make photos or a video", "Pick 1, 2 or 4 photos, or a 5-second video with a motion style. Regenerations are free."],
 ] as const;
 
 /** A short first-visit guide above the studio, which the visitor can close for good. */

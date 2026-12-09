@@ -7,7 +7,7 @@ export default function Home() {
       <h1 className="mt-2 font-display text-3xl sm:text-4xl font-black leading-[1.1] tracking-tight">An AI content creator customized for your jewelry brand.</h1>
       <p className="mt-3 text-stone-600">
         Add earrings, rings, bracelets or necklaces (combine up to 3 pieces, or 10 with membership), your own photos or an AI model, and a
-        post, video or storyline whose style you love. You get four on-brand shots that keep every real piece exactly as it is.
+        post, video or storyline whose style you love. You get on-brand photos or a 5-second video that keep every real piece exactly as it is.
       </p>
       <HowItWorks />
       <div className="mt-8">

@@ -88,6 +88,9 @@ export function AccountMenu() {
           <Link href="/library" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 hover:bg-stone-100">
             My shoots
           </Link>
+          <Link href="/account" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 hover:bg-stone-100">
+            My account
+          </Link>
           <button type="button" onClick={() => supabase.auth.signOut()} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-stone-100">
             Sign out
           </button>

@@ -1,0 +1,156 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { supabaseBrowser } from "@/lib/supabase/client";
+
+type CreditEvent = { id: string; delta: number; reason: string; created_at: string; stripe_session: string | null };
+
+const REASON: Record<string, string> = {
+  shoot: "Shoot (4 photos)",
+  video: "Video",
+  purchase: "Bought 5 shoots · $5",
+  "shoot failed": "Refund: shoot failed",
+  "video failed": "Refund: video failed",
+};
+
+export default function Account() {
+  const supabase = supabaseBrowser();
+  const [email, setEmail] = useState<string | null | undefined>(undefined);
+  const [balance, setBalance] = useState<number | null>(null);
+  const [events, setEvents] = useState<CreditEvent[]>([]);
+  const [password, setPassword] = useState("");
+  const [pwState, setPwState] = useState("");
+  const [buying, setBuying] = useState(false);
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getUser().then(async ({ data }) => {
+      setEmail(data.user?.email ?? null);
+      if (!data.user) return;
+      const [credits, history] = await Promise.all([
+        fetch("/api/credits").then((r) => r.json()),
+        supabase
+          .from("credit_events")
+          .select("id, delta, reason, created_at, stripe_session")
+          .order("created_at", { ascending: false })
+          .limit(50),
+      ]);
+      setBalance(credits.balance);
+      setEvents((history.data ?? []) as CreditEvent[]);
+    });
+  }, [supabase]);
+
+  async function changePassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!supabase) return;
+    const { error } = await supabase.auth.updateUser({ password });
+    setPwState(error ? error.message : "Password updated.");
+    if (!error) setPassword("");
+  }
+
+  async function buy() {
+    setBuying(true);
+    try {
+      const res = await fetch("/api/checkout", { method: "POST" });
+      const json = await res.json();
+      if (json.url) window.location.href = json.url;
+      else alert(json.error ?? "Couldn't open checkout.");
+    } finally {
+      setBuying(false);
+    }
+  }
+
+  if (email === null) {
+    return (
+      <main className="mx-auto w-full max-w-2xl px-4 py-12 sm:px-6">
+        <h1 className="font-display text-3xl font-black">My account</h1>
+        <p className="mt-4 text-sm">
+          <Link href="/login" className="underline">
+            Sign in
+          </Link>{" "}
+          to see your account.
+        </p>
+      </main>
+    );
+  }
+
+  const purchases = events.filter((e) => e.reason === "purchase");
+
+  return (
+    <main className="mx-auto w-full max-w-2xl space-y-6 px-4 py-12 sm:px-6">
+      <h1 className="font-display text-3xl font-black">My account</h1>
+
+      <section className="rounded-2xl border border-black/10 p-5">
+        <h2 className="font-display text-xl font-bold">Profile</h2>
+        <p className="mt-3 text-sm">
+          <span className="text-stone-500">Email</span>
+          <br />
+          {email ?? "…"}
+        </p>
+        <form onSubmit={changePassword} className="mt-4 flex flex-wrap gap-2">
+          <input
+            type="password"
+            minLength={8}
+            required
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="New password (8+ characters)"
+            className="min-w-0 flex-1 rounded-lg border border-stone-300 px-3 py-2 text-sm outline-none focus:border-black"
+          />
+          <button type="submit" className="rounded-full bg-black px-4 py-2 text-sm font-medium text-white">
+            Change password
+          </button>
+        </form>
+        {pwState && <p className="mt-2 text-sm">{pwState}</p>}
+      </section>
+
+      <section className="rounded-2xl border border-black/10 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-xl font-bold">Credit balance</h2>
+          <button type="button" onClick={buy} disabled={buying} className="rounded-full bg-black px-4 py-2 text-sm font-medium text-white disabled:opacity-40">
+            {buying ? "Opening checkout…" : "Buy 5 more shoots · $5"}
+          </button>
+        </div>
+        <p className="mt-3 font-display text-4xl font-black">
+          {balance ?? "–"} <span className="font-sans text-base font-normal text-stone-500">shoots left</span>
+        </p>
+        <p className="mt-1 text-xs text-stone-500">
+          1 shoot = 4 photos or 1 video. Regenerating a photo or revising a video is included (3 times each).
+        </p>
+        <h3 className="mt-5 text-sm font-semibold">History</h3>
+        {events.length === 0 ? (
+          <p className="mt-2 text-sm text-stone-500">No activity yet. New accounts start with 3 free shoots.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-black/5 text-sm">
+            {events.map((e) => (
+              <li key={e.id} className="flex justify-between gap-3 py-2">
+                <span>
+                  {REASON[e.reason] ?? e.reason}
+                  <span className="block text-xs text-stone-500">{new Date(e.created_at).toLocaleString()}</span>
+                </span>
+                <span className={`font-semibold ${e.delta > 0 ? "text-green-700" : ""}`}>
+                  {e.delta > 0 ? `+${e.delta}` : e.delta}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-black/10 p-5">
+        <h2 className="font-display text-xl font-bold">Payments</h2>
+        <p className="mt-2 text-sm text-stone-600">
+          You pay on Stripe&apos;s secure checkout page each time you buy. Jewelry Creator Studio never sees or stores your
+          card number, and there&apos;s no subscription to cancel.
+        </p>
+        <p className="mt-3 text-sm">
+          {purchases.length === 0
+            ? "No purchases yet."
+            : `${purchases.length} ${purchases.length === 1 ? "purchase" : "purchases"} · $${purchases.length * 5} total. Stripe emails a receipt for each one.`}
+        </p>
+      </section>
+    </main>
+  );
+}

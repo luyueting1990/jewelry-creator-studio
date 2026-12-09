@@ -43,7 +43,14 @@ export async function POST(request: Request) {
   if (types.data.length > limit) {
     return Response.json({ error: `Basic combines up to ${limit} pieces. Members can combine up to 10.` }, { status: 403 });
   }
-  const pieces = types.data.map((type, i) => ({ type, photos: files(form, `product${i}`) }));
+  const mismatchedIdx = new Set<number>(
+    z.array(z.number().int()).catch([]).parse(JSON.parse(String(form.get("mismatched") ?? "[]"))),
+  );
+  const pieces = types.data.map((type, i) => ({
+    type,
+    photos: files(form, `product${i}`),
+    mismatched: type === "earring" && mismatchedIdx.has(i),
+  }));
   const modelPhotos = files(form, "model");
   const brief = BriefSchema.safeParse(JSON.parse(String(form.get("brief") ?? "null")));
   const scale = String(form.get("scale") ?? "");
@@ -109,7 +116,10 @@ No text, logos or watermarks.`;
 
   const referenceParts: Part[] = [];
   for (const [i, p] of pieces.entries()) {
-    referenceParts.push({ text: `PIECE ${i + 1} (${p.type}):` }, ...(await Promise.all(p.photos.map(fileToPart))));
+    const label = p.mismatched
+      ? `PIECE ${i + 1} (mismatched earring pair: the two earrings are different designs; put one on each ear exactly as shown and never make them match; show both ears):`
+      : `PIECE ${i + 1} (${p.type}):`;
+    referenceParts.push({ text: label }, ...(await Promise.all(p.photos.map(fileToPart))));
   }
   if (!noModel && modelPhotos.length) {
     referenceParts.push({ text: "MODEL:" }, ...(await Promise.all(modelPhotos.map(fileToPart))));

@@ -71,8 +71,8 @@ export function Studio() {
       JSON.stringify(
         pieces.map((p) =>
           p.type === "earring" && Number(p.lengthMm) > 0 && Number(p.widthMm) > 0
-            ? { type: p.type, lengthMm: Number(p.lengthMm), widthMm: Number(p.widthMm) }
-            : { type: p.type },
+            ? { type: p.type, lengthMm: Number(p.lengthMm), widthMm: Number(p.widthMm), mismatched: Boolean(p.mismatched) }
+            : { type: p.type, mismatched: p.type === "earring" ? Boolean(p.mismatched) : undefined },
         ),
       ),
     );
@@ -97,6 +97,7 @@ export function Studio() {
     const form = new FormData();
     pieces.forEach((p, i) => p.photos.forEach((f) => form.append(`product${i}`, f)));
     form.set("types", JSON.stringify(pieces.map((p) => p.type)));
+    form.set("mismatched", JSON.stringify(pieces.flatMap((p, i) => (p.mismatched ? [i] : []))));
     if (modelMode === "photos") model.forEach((f) => form.append("model", f));
     else if (modelMode === "ai") form.set("modelDescription", modelDescription);
     else {
@@ -120,7 +121,7 @@ export function Studio() {
   /** Measures earring shots against the real size (single-earring shoots with a model only). */
   async function runScaleCheck(list: Shot[]) {
     const earrings = pieces.filter((p) => p.type === "earring");
-    if (modelMode === "none" || earrings.length !== 1) return;
+    if (modelMode === "none" || earrings.length !== 1 || earrings[0].mismatched) return;
     const lengthMm = Number(earrings[0].lengthMm);
     if (!(lengthMm > 0)) return; // no size given (product link), nothing to check against
     await Promise.all(

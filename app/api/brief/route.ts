@@ -44,7 +44,7 @@ const instructions = (pieces: Piece[], noModel: boolean) => `You are an art dire
 Return JSON with exactly these keys: lighting, framing, pose, background, palette (array of 2-6 plain color names), mood (2-5 words), camera, music.\nmusic is an object for the 5-second video soundtrack that fits the mood: style (genre and feel), bpm (integer), search (2-3 short search phrases for royalty-free music libraries).
 If the reference is a video, set camera to its camera movement and pacing (for example "slow push-in, 2 cuts in 5 seconds"); otherwise set camera to "static".
 ${noModel ? "Always frame the shot so every piece is clearly visible." : `Always frame the shot so the ${bodiesFor(pieces)} and every piece are clearly visible.`}
-The reference is only for the look (light, framing, pose, setting, color, mood). Do not describe or reuse any jewelry shown in it: the user's own pieces replace it.`;
+${pieces.some((p) => p.mismatched) ? "Some earrings are a mismatched pair (left and right differ): frame the shot so both ears are visible, e.g. straight-on or a slight turn.\n" : ""}The reference is only for the look (light, framing, pose, setting, color, mood). Do not describe or reuse any jewelry shown in it: the user's own pieces replace it.`;
 
 export async function POST(request: Request) {
   const limited = checkLimit(request, "brief");

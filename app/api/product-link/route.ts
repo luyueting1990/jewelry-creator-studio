@@ -27,6 +27,7 @@ export async function POST(request: Request) {
     return Response.json({
       title: page.title,
       images: page.images.map((i) => `data:${i.mime};base64,${i.data}`),
+      variants: page.variants,
       ...size,
     });
   } catch (err) {

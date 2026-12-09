@@ -125,6 +125,8 @@ export const PieceSchema = z.object({
   type: JewelryTypeSchema,
   lengthMm: z.number().positive().max(300).optional(),
   widthMm: z.number().positive().max(200).optional(),
+  /** Earrings whose left and right are different designs. */
+  mismatched: z.boolean().optional(),
 });
 export type Piece = z.infer<typeof PieceSchema>;
 

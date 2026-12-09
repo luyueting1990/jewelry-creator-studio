@@ -4,7 +4,7 @@ import { JEWELRY, MEMBER_MAX_PIECES, maxPiecesFor, type JewelryType, type Plan }
 import { useState } from "react";
 import { PhotoPicker } from "./PhotoPicker";
 
-export type PieceDraft = { id: number; type: JewelryType; photos: File[]; lengthMm: string; widthMm: string; title?: string; fromLink?: boolean };
+export type PieceDraft = { id: number; type: JewelryType; photos: File[]; lengthMm: string; widthMm: string; title?: string; fromLink?: boolean; mismatched?: boolean };
 
 const TYPES = Object.keys(JEWELRY) as JewelryType[];
 const CHIP: Record<JewelryType, string> = {
@@ -35,6 +35,8 @@ async function dataUrlToFile(url: string, name: string): Promise<File> {
 /** Paste a product page link; the server pulls its photos (and an earring's size if listed). */
 function ProductLink({ onLoaded }: { onLoaded: (patch: Partial<PieceDraft>) => void }) {
   const [url, setUrl] = useState("");
+  const [options, setOptions] = useState<{ name: string; file: File }[]>([]);
+  const [chosen, setChosen] = useState(0);
   const [state, setState] = useState<"idle" | "loading" | "error" | "done">("idle");
   const [message, setMessage] = useState("");
 
@@ -52,7 +54,12 @@ function ProductLink({ onLoaded }: { onLoaded: (patch: Partial<PieceDraft>) => v
       const photos = await Promise.all(
         (json.images as string[]).map((u, i) => dataUrlToFile(u, `product-${i + 1}`)),
       );
-      const patch: Partial<PieceDraft> = { photos, title: json.title };
+      const variants = (json.variants ?? []) as { name: string; index: number }[];
+      const opts = variants.filter((v) => photos[v.index]).map((v) => ({ name: v.name, file: photos[v.index] }));
+      setOptions(opts);
+      setChosen(0);
+      // With color options, start with the first color's photo; the user can pick another below.
+      const patch: Partial<PieceDraft> = { photos: opts.length > 1 ? [opts[0].file] : photos.slice(0, 4), title: json.title };
       if (json.lengthMm) patch.lengthMm = String(json.lengthMm);
       if (json.widthMm) patch.widthMm = String(json.widthMm);
       onLoaded(patch);
@@ -60,7 +67,7 @@ function ProductLink({ onLoaded }: { onLoaded: (patch: Partial<PieceDraft>) => v
       setMessage(
         `Got ${photos.length} photo${photos.length === 1 ? "" : "s"}${json.title ? ` from “${json.title}”` : ""}${
           json.lengthMm ? `, size ${json.lengthMm}${json.widthMm ? ` × ${json.widthMm}` : ""} mm from the listing` : ""
-        }.`,
+        }.${opts.length > 1 ? " Pick the color to shoot below." : ""}`,
       );
     } catch (e) {
       setState("error");
@@ -91,6 +98,26 @@ function ProductLink({ onLoaded }: { onLoaded: (patch: Partial<PieceDraft>) => v
         </div>
       </label>
       {message && <p className={`text-xs ${state === "error" ? "text-stone-900" : "text-stone-500"}`}>{message}</p>}
+      {options.length > 1 && (
+        <div>
+          <p className="text-sm font-medium">Color</p>
+          <div className="mt-1 flex flex-wrap gap-2">
+            {options.map((o, i) => (
+              <button
+                key={o.name + i}
+                type="button"
+                onClick={() => {
+                  setChosen(i);
+                  onLoaded({ photos: [o.file] });
+                }}
+                className={`rounded-full border px-3 py-1 text-xs ${chosen === i ? "border-black bg-black text-white" : "border-stone-300 hover:border-black"}`}
+              >
+                {o.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -187,6 +214,22 @@ export function PiecesEditor({
               files={p.photos}
               onChange={(photos) => update(p.id, { photos })}
             />
+          )}
+          {p.type === "earring" && (
+            <label className="flex items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                checked={Boolean(p.mismatched)}
+                onChange={(e) => update(p.id, { mismatched: e.target.checked })}
+                className="mt-1"
+              />
+              <span>
+                Mismatched pair
+                <span className="block text-xs text-stone-500">
+                  Left and right are different designs. Add a photo of each; one goes on each ear.
+                </span>
+              </span>
+            </label>
           )}
           {p.type === "earring" && (
             <div className="grid grid-cols-2 gap-3 sm:gap-4">

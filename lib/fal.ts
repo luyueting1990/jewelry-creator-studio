@@ -53,21 +53,31 @@ export async function submitReferenceVideo(opts: {
   images?: string[]; // style or model references (data URLs)
   shots?: { prompt: string; seconds: number }[];
   seconds: number;
+  /** Rules every shot must keep (jewelry stays exact), prefixed to each shot in multi-shot mode. */
+  rules?: string;
 }): Promise<string> {
+  // Kling O3 takes at most 4 references in total (elements + images).
+  const images = (opts.images ?? []).slice(0, 1);
+  const elements = opts.elements.slice(0, 4 - images.length);
   const body: Record<string, unknown> = {
-    prompt: opts.prompt,
-    elements: opts.elements.map((e) => ({ frontal_image_url: e.frontal, reference_image_urls: e.refs })),
-    duration: String(opts.seconds),
+    elements: elements.map((e) => ({ frontal_image_url: e.frontal, reference_image_urls: e.refs.slice(0, 2) })),
+    duration: String(Math.min(15, Math.max(3, opts.seconds))),
     aspect_ratio: "9:16",
+    generate_audio: false,
   };
-  if (opts.images?.length) body.image_urls = opts.images;
+  if (images.length) body.image_urls = images;
   if (opts.shots && opts.shots.length > 1) {
-    // Make the shots add up to the clip length.
+    // Either prompt or multi_prompt, never both. Shot lengths are scaled to fill the clip.
     const total = opts.shots.reduce((n, x) => n + x.seconds, 0);
-    body.multi_prompt = opts.shots.map((x, i) => ({
-      prompt: x.prompt,
-      duration: String(i === opts.shots!.length - 1 ? Math.max(1, opts.seconds - opts.shots!.slice(0, -1).reduce((n, y) => n + Math.max(1, Math.round((y.seconds * opts.seconds) / total)), 0)) : Math.max(1, Math.round((x.seconds * opts.seconds) / total))),
-    }));
+    let used = 0;
+    body.shot_type = "customize";
+    body.multi_prompt = opts.shots.map((x, i, all) => {
+      const len = i === all.length - 1 ? Math.max(1, opts.seconds - used) : Math.max(1, Math.round((x.seconds * opts.seconds) / total));
+      used += len;
+      return { prompt: `${opts.rules ?? ""} ${x.prompt}`.trim().slice(0, 2500), duration: String(len) };
+    });
+  } else {
+    body.prompt = `${opts.rules ?? ""} ${opts.prompt}`.trim().slice(0, 2500);
   }
   const json = await fal(REFERENCE_MODEL, { method: "POST", body: JSON.stringify(body) });
   return json.request_id as string;

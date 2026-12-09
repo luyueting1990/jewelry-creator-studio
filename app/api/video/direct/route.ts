@@ -136,10 +136,11 @@ export async function POST(request: Request) {
       );
       const tags = elementUrls.map((_, i) => `@Element${i + 1}`).join(" and ");
       const falId = await submitReferenceVideo({
-        prompt: `The jewelry is ${tags}: keep it exactly as in its reference images in every shot.${images.length ? " The model looks like @Image1." : ""} ${finalText}`.slice(0, 2500),
-        elements: elementUrls.slice(0, 4),
+        rules: `The jewelry is ${tags}: keep it exactly as in its reference images (same shape, lines, color, size), never redesigned.${images.length ? " The model looks like @Image1." : ""}`,
+        prompt: finalText,
+        elements: elementUrls,
         images,
-        shots: plan?.shots.map((x) => ({ ...x, prompt: `${x.prompt.replace(/the jewelry/gi, tags)}` })),
+        shots: plan?.shots.map((x) => ({ ...x, prompt: x.prompt.replace(/the jewelry/gi, tags) })),
         seconds: secs,
       });
       return Response.json({ id: falId, demo: false, concept: plan?.concept, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });

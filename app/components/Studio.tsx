@@ -247,7 +247,7 @@ export function Studio() {
           </label>
         ) : modelMode === "photos" ? (
           <>
-            <PhotoPicker label="Model photos" hint="2–3 clear photos of the face, one in profile if possible." max={3} files={model} onChange={setModel} />
+            <PhotoPicker label="Model photos" hint="2–3 clear photos of the face, one in profile if possible. Any jewelry she\u2019s wearing in them is replaced with yours." max={3} files={model} onChange={setModel} />
             <label className="flex items-start gap-3 text-sm">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1" />
               <span>This is me, or I have this person&apos;s permission to use their photos.</span>

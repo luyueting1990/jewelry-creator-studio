@@ -93,11 +93,12 @@ export async function POST(request: Request) {
   const wearing = listPieces(pieces);
   const prompt = `Create a photorealistic editorial jewelry photo of ${noModel ? `${wearing}, with no person in the shot` : `a model wearing ${wearing}${pieces.length > 1 ? " together" : ""}`}.
 Each piece's images follow its label below: reproduce every piece exactly (shape, color, material, details). Do not redesign or merge them.
+The ONLY jewelry in the photo is the labeled PIECE images. Any other jewelry seen in the model photos or the style reference (earrings, rings, necklaces, bracelets, piercings jewelry) must be removed, not kept or blended in.
 ${
     noModel
       ? `No people, hands or body parts: show only the jewelry and its setting.${scene ? ` Setting: ${scene}.` : ""}`
       : modelPhotos.length
-        ? `The images labeled MODEL show the person: keep her face and features recognizable.`
+        ? `The images labeled MODEL show the person: keep her face, hair and features recognizable, but use them only for the person. Ignore any jewelry she wears in them; replace it with the PIECE jewelry only.`
         : `The MODEL is an AI-generated person, not a real individual: ${modelDescription}.`
   }
 ${scale}

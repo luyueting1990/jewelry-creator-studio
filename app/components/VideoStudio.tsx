@@ -20,6 +20,8 @@ type Props = {
   directForm?: () => FormData;
   brief: Brief;
   storyline: string;
+  /** The trend picked on the Trends page, shown so the user can see the plan follows it. */
+  trendName?: string;
   musicMode: "recommend" | "upload" | "none";
   musicFile: File | null;
   /** Receipt that this frame's video is already paid (video mode). */
@@ -51,7 +53,7 @@ type Plan = { concept: string; shots: { prompt: string; seconds: number }[] };
 
 const IDEAS = ["Slower push-in", "More sparkle on the jewelry", "Warmer golden light", "Model turns her head slowly"];
 
-export function VideoStudio({ shot, directForm, brief, storyline, musicMode, musicFile, pass: paidPass, types, noModel, modelDescription }: Props) {
+export function VideoStudio({ shot, directForm, brief, storyline, trendName, musicMode, musicFile, pass: paidPass, types, noModel, modelDescription }: Props) {
   const [versions, setVersions] = useState<Version[]>([]);
   const [view, setView] = useState(0);
   const [making, setMaking] = useState(false);
@@ -383,6 +385,15 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
         <div className="mt-5 rounded-2xl border border-black/10 bg-stone-50 p-4">
           {!plan ? (
             <>
+              {(trendName || storyline || (brief.camera && brief.camera !== "static")) && (
+                <p className="mb-2 rounded-lg bg-nwb-lilac/40 px-3 py-2 text-xs">
+                  {trendName
+                    ? `🔥 Following your trend: ${trendName}. The plan copies its hook, shots and pacing.`
+                    : storyline
+                      ? "📝 Following your storyline."
+                      : "🎞️ Following your reference video's moves and pacing."}
+                </p>
+              )}
               <p className="text-sm text-stone-700">First the AI writes your mini movie: the idea and each shot. It&apos;s free, and you can edit it before filming.</p>
               <button
                 type="button"

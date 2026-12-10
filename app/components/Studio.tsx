@@ -631,6 +631,7 @@ export function Studio() {
           modelDescription={modelMode === "ai" ? modelDescription : undefined}
           brief={brief}
           storyline={storyline}
+          trendName={trendName || undefined}
           musicMode={musicMode}
           musicFile={musicMode === "upload" ? (musicFiles[0] ?? null) : null}
         />

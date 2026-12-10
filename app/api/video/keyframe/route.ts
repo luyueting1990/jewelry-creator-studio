@@ -79,7 +79,7 @@ export async function POST(request: Request) {
     "Follow the Shot's shot size, lens, angle and action exactly; a wide shot shows her full body or at least from the knees up, a macro fills the frame with the jewelry.",
     noModel
       ? `No person: ${wearing} styled in the scene${scene ? `. Setting: ${scene}` : ""}.`
-      : `Unless the Shot says no person is in frame (for example only a hand), a model wearing ${wearing}.${!model.length && !anchor && modelDescription ? ` The model is an AI-generated person: ${modelDescription}.` : ""}`,
+      : `Unless the Shot says no person is in frame (for example only a hand), a model wearing ${wearing}.${!model.length && modelDescription ? ` The model is an AI-generated person: ${modelDescription}. Match this description exactly (hair color, skin, face, outfit), even if an earlier still shows no person.` : ""}`,
     `Look (unless the Shot says otherwise, e.g. daytime instead of night): ${look}. Mood: ${b.mood}.`,
     "The PIECE jewelry is the hero: reproduce it exactly as in its photos (silhouette, every line and opening, colors, metal, proportions) and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
     ...blueprints,

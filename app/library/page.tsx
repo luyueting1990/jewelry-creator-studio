@@ -32,6 +32,32 @@ export default function Library() {
     });
   }, [supabase, load]);
 
+  /** Downloads a saved photo or Reel. On phones it opens the share sheet, so it can go straight to Photos. */
+  async function download(url: string, name: string) {
+    try {
+      const blob = await fetch(url).then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.blob();
+      });
+      const file = new File([blob], name, { type: blob.type });
+      if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file] });
+          return;
+        } catch (e) {
+          if ((e as Error).name === "AbortError") return;
+        }
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    } catch {
+      setError("Couldn't download it. Refresh the page and try again.");
+    }
+  }
+
   async function remove(shoot: SavedShoot) {
     if (!window.confirm("Delete this shoot and its photos? This can't be undone.")) return;
     await deleteShoot(shoot);
@@ -92,6 +118,9 @@ export default function Library() {
                   <div key={x.id}>
                     <video src={x.url} controls loop playsInline className="aspect-[9/16] w-full rounded-lg bg-black object-cover" />
                     <span className="mt-1 block text-xs text-stone-500">Reel{x.revision ? ` · ${x.revision}` : ""}</span>
+                    <button type="button" onClick={() => download(x.url!, `never-post-boring-reel-${s.id.slice(0, 6)}.mp4`)} className="mt-1 rounded-full bg-black px-3 py-1 text-xs font-medium text-white">
+                      Download
+                    </button>
                   </div>
                 ) : x.url ? (
                   <a key={x.id} href={x.url} target="_blank" rel="noreferrer" className="block">
@@ -100,6 +129,16 @@ export default function Library() {
                     <span className="mt-1 block text-xs text-stone-500">
                       {s.shots.some((y) => y.path.endsWith(".mp4")) ? `Still ${x.slot}` : `Shot ${x.slot + 1} · v${x.version}`}
                     </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        void download(x.url!, `never-post-boring-${s.id.slice(0, 6)}-${x.slot + 1}-v${x.version}.${x.path.split(".").pop()}`);
+                      }}
+                      className="mt-1 text-xs underline"
+                    >
+                      Download
+                    </button>
                   </a>
                 ) : null,
               )}

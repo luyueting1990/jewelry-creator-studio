@@ -208,6 +208,14 @@ function TrendCard({
       <p className="mt-2">
         <span className="font-medium">Hook:</span> {t.hook}
       </p>
+      {t.seen && t.seen !== "video" && (
+        <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-800">
+          {t.seen === "image" ? "Read from the cover image only: moves and pacing are guesses." : "Read from the caption only: the video wasn't seen."}
+        </p>
+      )}
+      {t.hashtags && t.hashtags.length > 0 && t.hashtagSource && (
+        <p className="mt-2 text-[11px] text-stone-500">{t.hashtagSource === "caption" ? "Hashtags from the post's caption" : "Suggested hashtags (the post's own weren't readable)"}</p>
+      )}
       {t.hashtags && t.hashtags.length > 0 && (
         <p className="mt-2 flex flex-wrap gap-1.5">
           {t.hashtags.map((h) => {
@@ -249,6 +257,18 @@ function TrendCard({
       </p>
       {open && (
         <div className="mt-2 space-y-1 text-stone-700">
+          {t.shots && t.shots.length > 0 && (
+            <div>
+              <span className="font-medium">What&apos;s on screen:</span>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-xs">
+                {t.shots.map((s, i) => (
+                  <li key={i}>
+                    <span className="text-stone-500">{s.time}</span> {s.what}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
           <p>
             <span className="font-medium">Moves:</span> {t.moves}
           </p>

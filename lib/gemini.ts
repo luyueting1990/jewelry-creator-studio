@@ -40,8 +40,19 @@ async function call(model: string, parts: Part[], generationConfig: object): Pro
 }
 
 /** Asks the text model for JSON and returns the parsed object (validate it with Zod afterwards). */
-export async function generateJson(parts: Part[]): Promise<unknown> {
-  const json = await call(TEXT_MODEL, parts, { responseMimeType: "application/json", temperature: 0.4 });
+/** A stronger model for watching videos closely; falls back to the text model if it isn't available. */
+export const VIDEO_MODEL = process.env.GEMINI_VIDEO_MODEL ?? "gemini-3.5-flash";
+
+export async function generateJson(parts: Part[], opts: { model?: string; temperature?: number } = {}): Promise<unknown> {
+  const config = { responseMimeType: "application/json", temperature: opts.temperature ?? 0.4 };
+  let json: GeminiResponse;
+  try {
+    json = await call(opts.model ?? TEXT_MODEL, parts, config);
+  } catch (err) {
+    if (!opts.model || opts.model === TEXT_MODEL) throw err;
+    console.warn(`generateJson: ${opts.model} failed, using ${TEXT_MODEL}:`, err);
+    json = await call(TEXT_MODEL, parts, config);
+  }
   const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
   return JSON.parse(text);
 }

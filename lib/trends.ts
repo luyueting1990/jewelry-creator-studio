@@ -9,6 +9,12 @@ export const TrendSchema = z.object({
   recipe: z.string(),
   why: z.string().optional(),
   hashtags: z.array(z.string()).max(8).optional(),
+  /** "caption": the post's real hashtags. "suggested": the AI's picks (no caption to read). */
+  hashtagSource: z.enum(["caption", "suggested"]).optional(),
+  /** What the AI actually watched: the whole video, only a cover image, or only the caption. */
+  seen: z.enum(["video", "image", "caption"]).optional(),
+  /** Shot-by-shot log of what is really on screen, with times. */
+  shots: z.array(z.object({ time: z.string(), what: z.string() })).max(12).optional(),
   search: z.string().optional(),
 });
 export type Trend = z.infer<typeof TrendSchema>;

@@ -356,31 +356,33 @@ export function PiecesEditor({
             </label>
           )}
           {p.type === "earring" && (
-            <p className="-mb-2 text-xs text-stone-500">Size (optional): helps keep the earring true to size.</p>
-          )}
-          {p.type === "earring" && (
-            <div className="grid grid-cols-2 gap-3 sm:gap-4">
-              {(
-                [
-                  ["Length (mm)", "lengthMm", "e.g. 65"],
-                  ["Width (mm)", "widthMm", "e.g. 30"],
-                ] as const
-              ).map(([label, key, ph]) => (
-                <label key={key} className="text-sm font-medium">
-                  {label}
-                  {p.fromLink && <span className="font-normal text-stone-500"> (optional)</span>}
-                  <input
-                    type="number"
-                    min={1}
-                    inputMode="decimal"
-                    value={p[key]}
-                    placeholder={ph}
-                    onChange={(e) => update(p.id, { [key]: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal outline-none focus:border-stone-900"
-                  />
-                </label>
-              ))}
-            </div>
+            <fieldset>
+              <legend className="text-sm font-medium">
+                Size <span className="font-normal text-stone-500">(optional)</span>
+              </legend>
+              <p className="mt-0.5 text-xs text-stone-500">Helps keep the earring true to size{p.fromLink ? ". Filled in from the listing when it says." : "."}</p>
+              <div className="mt-2 grid grid-cols-2 gap-3 sm:gap-4">
+                {(
+                  [
+                    ["Length (mm)", "lengthMm", "e.g. 65"],
+                    ["Width (mm)", "widthMm", "e.g. 30"],
+                  ] as const
+                ).map(([label, key, ph]) => (
+                  <label key={key} className="text-xs text-stone-600">
+                    {label}
+                    <input
+                      type="number"
+                      min={1}
+                      inputMode="decimal"
+                      value={p[key]}
+                      placeholder={ph}
+                      onChange={(e) => update(p.id, { [key]: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm text-stone-900 outline-none focus:border-stone-900"
+                    />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
           )}
         </div>
       ))}

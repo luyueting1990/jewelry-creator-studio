@@ -69,82 +69,16 @@ export type VideoStatus =
   | { status: "done"; url: string }
   | { status: "failed"; error: string };
 
-/** Joins clips on fal's servers (fast, no browser work): the first `seconds[i]` of each clip, back to back. Returns "cut-<id>". */
-export async function submitCut(
-  urls: string[],
-  seconds: number[],
-): Promise<string> {
-  // Compose plays whole clips, so each clip is trimmed first. Skip the first half second: video models start slow.
-  // One at a time: in parallel, fal's file reader gets refused by its own CDN.
-  const trimmed: string[] = [];
-  for (const [i, url] of urls.entries())
-    trimmed.push(
-      await (async () => {
-        const len = Math.max(1, Math.min(4.5, seconds[i] ?? 2));
-        // fal sometimes fails to read a fresh file on the first try: retry a few times.
-        let res: Response | null = null;
-        let json: { video?: { url?: string }; detail?: unknown } = {};
-        for (let attempt = 0; attempt < 4; attempt++) {
-          if (attempt) await new Promise((r) => setTimeout(r, 1500 * attempt));
-          res = await fetch(
-            "https://fal.run/fal-ai/workflow-utilities/trim-video",
-            {
-              method: "POST",
-              headers: {
-                Authorization: `Key ${process.env.FAL_KEY}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                video_url: url,
-                start_time: 0.4,
-                duration: len,
-              }),
-            },
-          );
-          json = await res.json().catch(() => ({}));
-          if (res.ok && json?.video?.url) break;
-        }
-        if (!res) throw new Error("trim failed");
-        if (!res.ok || !json?.video?.url)
-          throw new Error(
-            `Couldn't trim shot ${i + 1}: ${res.status} ${JSON.stringify(json.detail ?? json).slice(0, 200)}`,
-          );
-        return json.video.url as string;
-      })(),
-    );
-  urls = trimmed;
-  let t = 0;
-  const keyframes = urls.map((url, i) => {
-    const duration = Math.round(
-      Math.max(1, Math.min(4.5, seconds[i] ?? 2)) * 1000,
-    );
-    const k = { timestamp: t, duration, url };
-    t += duration;
-    return k;
-  });
-  const json = await fal("fal-ai/ffmpeg-api/compose", {
-    method: "POST",
-    body: JSON.stringify({
-      tracks: [{ id: "movie", type: "video", keyframes }],
-    }),
-  });
-  return `cut-${json.request_id as string}`;
-}
-
 export async function videoStatus(id: string): Promise<VideoStatus> {
-  const cut = id.startsWith("cut-");
-  if (cut) id = id.slice(4);
   // fal's status/result URLs use the model's base path (first two segments).
-  const base = cut
-    ? "fal-ai/ffmpeg-api"
-    : VIDEO_MODEL.split("/").slice(0, 2).join("/");
+  const base = VIDEO_MODEL.split("/").slice(0, 2).join("/");
   const s = await fal(`${base}/requests/${id}/status`);
   if (s.status === "IN_QUEUE" || s.status === "IN_PROGRESS")
     return { status: "processing" };
   if (s.status !== "COMPLETED")
     return { status: "failed", error: String(s.status) };
   const result = await fal(`${base}/requests/${id}`);
-  const url = result?.video?.url ?? result?.video_url;
+  const url = result?.video?.url;
   return url
     ? { status: "done", url }
     : { status: "failed", error: result?.error ?? "No video returned" };

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Brief, JewelryType } from "@/lib/brief";
-import { exportVideo, type Resolution } from "@/lib/export-video";
+import { cutClips, exportVideo, type Resolution } from "@/lib/export-video";
 import { LOOKS } from "@/lib/looks";
 import { PhotoPicker } from "./PhotoPicker";
 import { INCLUDED_REGENERATIONS } from "./ShotCard";
@@ -260,20 +260,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
       const total = plan.shots.reduce((n, x) => n + x.seconds, 0) || seconds;
       const lens = plan.shots.map((x) => Math.min(5, Math.max(1, (x.seconds * seconds) / total)));
       setClipUrls(urls);
-      const cut = await fetch("/api/video/cut", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ urls, seconds: lens, pass }),
-      }).then((r) => r.json());
-      if (!cut.id) throw new Error(cut.error || "Couldn't cut the video");
-      let movieUrl = "";
-      for (let i = 0; i < 60 && !movieUrl; i++) {
-        await sleep(3000);
-        const st = await fetch(`/api/video/${encodeURIComponent(cut.id)}`).then((r) => r.json());
-        if (st.status === "done" && st.url) movieUrl = st.url;
-        else if (st.status !== "processing") throw new Error(st.error || "Cutting failed");
-      }
-      if (!movieUrl) throw new Error("Cutting took too long. Press Bring it to life again (the shots are kept).");
+      const blob = await cutClips(urls, lens, (p) => setCutting(`Cutting the shots together… ${Math.round(p * 100)}%`));
+      const movieUrl = URL.createObjectURL(blob);
       const v: Version = { id: `movie-${Date.now()}`, status: "done", url: movieUrl, demo: false, concept: plan.concept };
       setVersions((all) => {
         setView(all.length);

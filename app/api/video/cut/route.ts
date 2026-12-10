@@ -4,7 +4,7 @@ import { hasFalKey, submitCut } from "@/lib/fal";
 import { checkShootPass } from "@/lib/pass";
 import { z } from "zod";
 
-export const maxDuration = 30;
+export const maxDuration = 90;
 
 const Body = z.object({
   urls: z.array(z.string().url().startsWith("https://")).min(1).max(6),

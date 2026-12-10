@@ -56,12 +56,20 @@ export async function submitCut(urls: string[], seconds: number[]): Promise<stri
   const trimmed = await Promise.all(
     urls.map(async (url, i) => {
       const len = Math.max(1, Math.min(4.5, seconds[i] ?? 2));
-      const res = await fetch("https://fal.run/fal-ai/workflow-utilities/trim-video", {
-        method: "POST",
-        headers: { Authorization: `Key ${process.env.FAL_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ video_url: url, start_time: 0.4, duration: len }),
-      });
-      const json = await res.json().catch(() => ({}));
+      // fal sometimes fails to read a fresh file on the first try: retry a few times.
+      let res: Response | null = null;
+      let json: { video?: { url?: string }; detail?: unknown } = {};
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, 1500 * attempt));
+        res = await fetch("https://fal.run/fal-ai/workflow-utilities/trim-video", {
+          method: "POST",
+          headers: { Authorization: `Key ${process.env.FAL_KEY}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ video_url: url, start_time: 0.4, duration: len }),
+        });
+        json = await res.json().catch(() => ({}));
+        if (res.ok && json?.video?.url) break;
+      }
+      if (!res) throw new Error("trim failed");
       if (!res.ok || !json?.video?.url) throw new Error(`Couldn't trim shot ${i + 1}: ${res.status} ${JSON.stringify(json.detail ?? json).slice(0, 200)}`);
       return json.video.url as string;
     }),

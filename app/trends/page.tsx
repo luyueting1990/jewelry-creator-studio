@@ -112,7 +112,7 @@ export default function TrendsPage() {
           jewelry.
         </p>
         <h2 className="mt-5 text-lg font-semibold">✨ This week&apos;s trends</h2>
-        <p className="text-xs text-stone-500">Picked by AI from what&apos;s trending on Reels and TikTok right now. Refreshed twice a day.</p>
+        <p className="text-xs text-stone-500">Found by AI searching the web for what&apos;s trending on Reels and TikTok. It reads articles and posts about the trends, not the videos themselves. Refreshed twice a day.</p>
         {weekly === null && <p className="mt-4 text-sm text-stone-500">Finding this week&apos;s trends… (about 20 seconds)</p>}
         {weeklyError && <p className="mt-4 text-sm text-stone-600">{weeklyError}</p>}
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -148,7 +148,7 @@ export default function TrendsPage() {
             className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm outline-none focus:border-black"
           />
           <label className="block text-sm">
-            <span className="text-stone-600">or upload the saved video (best: apps often hide videos behind links)</span>
+            <span className="text-stone-600">or upload the saved video. Only an upload lets the AI watch every shot: a link usually shares just the cover image and caption.</span>
             <input type="file" accept="video/*,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="mt-1 block text-sm" />
           </label>
           <button

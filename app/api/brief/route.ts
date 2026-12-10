@@ -89,8 +89,10 @@ export async function POST(request: Request) {
   if (scene) parts.push({ text: `The user described the setting they want; follow it for background, props and arrangement: ${scene}` });
   if (hasFile) parts.push(await fileToPart(reference));
   let linkNote = "";
+  let linkVideo = false;
   if (link && !hasFile) {
     const found = await readReferenceLink(link);
+    linkVideo = found.media.some((m) => m.mime.startsWith("video/"));
     if (found.media.length) {
       parts.push({ text: "Style reference from the user's link:" });
       for (const m of found.media) parts.push({ inline_data: { mime_type: m.mime, data: m.data } });
@@ -113,7 +115,12 @@ export async function POST(request: Request) {
 
   try {
     const raw = await generateJson(parts);
-    const brief = { ...BriefSchema.parse(raw), reference: hasFile || (Boolean(link) && !linkNote) };
+    // Only a reference with real motion (a video) can be copied shot for shot; a cover image only sets the look.
+    const sawVideo = (hasFile && reference.type.startsWith("video/")) || linkVideo;
+    const brief = { ...BriefSchema.parse(raw), reference: sawVideo };
+    if (link && !hasFile && !linkVideo && !linkNote) {
+      linkNote = "That link only shared its cover image, so the app copies the look but not the moves. To copy the Reel shot for shot, save it to your phone and upload the video.";
+    }
     return Response.json({ brief, scale, demo: false, note: linkNote || undefined });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";

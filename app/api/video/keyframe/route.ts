@@ -79,6 +79,10 @@ export async function POST(request: Request) {
     ...blueprints,
     "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
     noModel ? "" : "Earrings are always worn on her ears (both ears if visible), hanging from the earlobe at true size, never held in the hand or floating.",
+    `Each PIECE keeps its own type (${types.data.join(", ")}): never turn it into a different kind of jewelry (an earring never becomes a ring or pendant).`,
+    noModel || types.data.some((t) => t === "ring" || t === "bracelet")
+      ? ""
+      : "Her hands, fingers and wrists wear NO jewelry at all. If the shot features her hand, the hand frames her face or ear so the earring on her ear stays clearly visible.",
     "Natural skin texture, natural hands. The pose is mid-movement (caught in motion), not a stiff posed portrait. No text, logos, graphics or effects.",
     fix ? `Change requested by the user: ${fix}.` : "",
   ]

@@ -43,7 +43,7 @@ export async function saveShot(shootId: string, shot: { url: string; slot: numbe
   const uid = await currentUserId();
   if (!supabase || !uid) return;
   const blob = await dataUrlToBlob(shot.url);
-  const ext = blob.type === "image/jpeg" ? "jpg" : "png";
+  const ext = blob.type === "video/mp4" ? "mp4" : blob.type === "image/jpeg" ? "jpg" : "png";
   const path = `${uid}/${shootId}/${shot.slot + 1}-v${shot.version}.${ext}`;
   const up = await supabase.storage.from("shoots").upload(path, blob, { contentType: blob.type, upsert: true });
   if (up.error) throw new Error(up.error.message);

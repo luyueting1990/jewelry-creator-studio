@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Brief, JewelryType } from "@/lib/brief";
 import { cutClips, exportVideo, type Resolution } from "@/lib/export-video";
 import { LOOKS } from "@/lib/looks";
+import { createShoot, saveShot } from "@/lib/library";
 import { PhotoPicker } from "./PhotoPicker";
 import { INCLUDED_REGENERATIONS } from "./ShotCard";
 import { ChipRow } from "./ChipRow";
@@ -73,6 +74,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
   const [stills, setStills] = useState<Still[] | null>(null);
   const [cutting, setCutting] = useState("");
   const [clipUrls, setClipUrls] = useState<string[]>([]);
+  const [saved, setSaved] = useState("");
   const timers = useRef<number[]>([]);
 
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
@@ -189,6 +191,20 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
     return { still: { image: jpg.url, blob: jpg.blob, warning: json.warning ?? "", busy: false }, pass: json.pass || currentPass };
   }
 
+  /** Saves the Reel and its stills to My shoots (signed-in users; quietly skipped otherwise). */
+  async function saveReel(blob: Blob, list: Still[]) {
+    try {
+      const id = await createShoot({ jewelryType: types[0] ?? "earring", pieceCount: types.length, brief, scale: "reel" });
+      if (!id) return;
+      const url = URL.createObjectURL(blob);
+      await saveShot(id, { url, slot: 0, version: 1, revision: plan?.concept.slice(0, 200) });
+      await Promise.all(list.flatMap((s, i) => (s.image ? [saveShot(id, { url: s.image, slot: i + 1, version: 1 })] : [])));
+      setSaved("Saved to My shoots.");
+    } catch (e) {
+      setSaved(`Not saved to My shoots: ${e instanceof Error ? e.message : "unknown error"}`);
+    }
+  }
+
   async function makeStills() {
     if (!plan) return;
     setError("");
@@ -262,6 +278,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
       setClipUrls(urls);
       const blob = await cutClips(urls, lens, (p) => setCutting(`Cutting the shots together… ${Math.round(p * 100)}%`));
       const movieUrl = URL.createObjectURL(blob);
+      void saveReel(blob, stills);
       const v: Version = { id: `movie-${Date.now()}`, status: "done", url: movieUrl, demo: false, concept: plan.concept };
       setVersions((all) => {
         setView(all.length);
@@ -503,6 +520,11 @@ export function VideoStudio({ shot, directForm, brief, storyline, musicMode, mus
               </button>
             </div>
             {current?.concept && <p className="text-center text-xs font-medium text-stone-700">✨ {current.concept}</p>}
+            {saved && current?.id.startsWith("movie-") && (
+              <p className="text-center text-xs text-stone-500">
+                {saved.startsWith("Saved") ? <a href="/library" className="underline">{saved}</a> : saved}
+              </p>
+            )}
             {current?.revision && <p className="text-center text-xs text-stone-500">“{current.revision}”</p>}
           </div>
 

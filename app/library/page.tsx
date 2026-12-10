@@ -66,7 +66,7 @@ export default function Library() {
       )}
       {error && <p className="mt-6 rounded-lg border border-stone-300 bg-stone-100 px-4 py-3 text-sm">{error}</p>}
       {shoots?.length === 0 && (
-        <p className="mt-6 text-sm text-stone-600">No saved shoots yet. Photos you generate while signed in are saved here automatically.</p>
+        <p className="mt-6 text-sm text-stone-600">No saved shoots yet. Photos and Reels you make while signed in are saved here automatically.</p>
       )}
 
       <div className="mt-8 space-y-8">
@@ -87,7 +87,12 @@ export default function Library() {
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {s.shots.map((x) =>
-                x.url ? (
+                x.url && x.path.endsWith(".mp4") ? (
+                  <div key={x.id}>
+                    <video src={x.url} controls loop playsInline className="aspect-[9/16] w-full rounded-lg bg-black object-cover" />
+                    <span className="mt-1 block text-xs text-stone-500">Reel{x.revision ? ` · ${x.revision}` : ""}</span>
+                  </div>
+                ) : x.url ? (
                   <a key={x.id} href={x.url} target="_blank" rel="noreferrer" className="block">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={x.url} alt={`Shot ${x.slot + 1}, version ${x.version}`} className="aspect-[4/5] w-full rounded-lg object-cover" />

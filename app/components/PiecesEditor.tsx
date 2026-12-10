@@ -321,8 +321,8 @@ export function PiecesEditor({
             p.photos.length > 0 && (
               <PhotoPicker
                 label="Photos from the link"
-                hint="Remove any that don't show the piece. Keep at least one close-up of the piece alone on a plain background: in worn photos it's tiny and the AI guesses the details."
-                max={p.photos.length}
+                hint="Remove any that don't show the piece, and add your own close-up with + if you have one. Keep at least one close-up of the piece alone: in worn photos it's tiny and the AI guesses the details."
+                max={Math.max(4, p.photos.length)}
                 files={p.photos}
                 onChange={(photos) => update(p.id, { photos })}
               />

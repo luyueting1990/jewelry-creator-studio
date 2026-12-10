@@ -1,4 +1,4 @@
-import { checkLimit } from "@/lib/limits";
+import { checkLimitUnlessOwner } from "@/lib/limits";
 import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
 import { checkFramePass, framePass, hashImage } from "@/lib/pass";
 import { BriefSchema, hasVideoReference } from "@/lib/brief";
@@ -28,7 +28,7 @@ const Body = z.object({
 
 /** POST { image, brief, storyline?, revision? } → { id } of a 5-second video job. */
 export async function POST(request: Request) {
-  const limited = checkLimit(request, "video");
+  const limited = await checkLimitUnlessOwner(request, "video");
   if (limited) return limited;
   const body = Body.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "Pick a shot to animate first." }, { status: 400 });

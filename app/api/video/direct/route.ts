@@ -1,4 +1,4 @@
-import { checkLimit } from "@/lib/limits";
+import { checkLimitUnlessOwner } from "@/lib/limits";
 import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
 import { BriefSchema, JewelryTypeSchema, MAX_PIECES, hasVideoReference, listPieces, maxPiecesFor } from "@/lib/brief";
 import { describePiece, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
@@ -27,7 +27,7 @@ async function image(file: File): Promise<VideoInput> {
  * with no photo shoot first. 1 credit; remakes within 24 hours are free with the returned pass.
  */
 export async function POST(request: Request) {
-  const limited = checkLimit(request, "video");
+  const limited = await checkLimitUnlessOwner(request, "video");
   if (limited) return limited;
   if (!hasGeminiKey()) return Response.json({ id: `demo-${Date.now()}`, demo: true });
 

@@ -19,6 +19,11 @@ async function currentUser(): Promise<{ id: string; email?: string } | null> {
   return data.user ? { id: data.user.id, email: data.user.email } : null;
 }
 
+/** True when the signed-in user is an owner (unlimited use). */
+export async function currentUserIsOwner(): Promise<boolean> {
+  return isOwnerEmail((await currentUser())?.email);
+}
+
 /** The signed-in user's id from the request cookies, or null. */
 export async function currentUserId(): Promise<string | null> {
   if (!hasSupabase) return null;

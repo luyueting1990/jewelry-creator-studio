@@ -1,3 +1,5 @@
+import { currentUserIsOwner } from "./credits";
+
 /**
  * Best-effort usage limits until accounts and credits exist (M4/M5).
  * Counts live in each server instance's memory, so they reset when Vercel starts a new one:
@@ -13,7 +15,9 @@ const DAY = 24 * HOUR;
 export const LIMITS = {
   brief: { perIp: 30, total: 200, windowMs: DAY },
   shots: { perIp: 8, total: 40, windowMs: DAY }, // one generate call = 1 to 4 photos
-  video: { perIp: 4, total: 15, windowMs: DAY },
+  video: { perIp: 6, total: 40, windowMs: DAY },
+  stills: { perIp: 60, total: 400, windowMs: DAY }, // one per shot, redos included
+
   light: { perIp: 60, total: 400, windowMs: DAY }, // revise, check, product link
 } satisfies Record<string, Rule>;
 
@@ -39,11 +43,17 @@ export function checkLimit(request: Request, name: keyof typeof LIMITS): Respons
   const all = recent(totalKey, rule.windowMs, now);
   if (mine.length >= rule.perIp || all.length >= rule.total) {
     return Response.json(
-      { error: "Daily limit reached for this demo. Try again tomorrow, or sign in once accounts are live." },
+      { error: "You've reached today's limit for this. Please try again tomorrow." },
       { status: 429 },
     );
   }
   mine.push(now);
   all.push(now);
   return null;
+}
+
+/** Like checkLimit, but owners are never limited. */
+export async function checkLimitUnlessOwner(request: Request, name: keyof typeof LIMITS): Promise<Response | null> {
+  if (await currentUserIsOwner().catch(() => false)) return null;
+  return checkLimit(request, name);
 }

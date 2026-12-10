@@ -1,4 +1,4 @@
-import { checkLimit } from "@/lib/limits";
+import { checkLimitUnlessOwner } from "@/lib/limits";
 import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
 import { ANGLES } from "@/lib/motion";
 import { checkShootPass, framePass, hashImage, shootPass } from "@/lib/pass";
@@ -31,7 +31,7 @@ function files(form: FormData, key: string): File[] {
 }
 
 export async function POST(request: Request) {
-  const limited = checkLimit(request, "shots");
+  const limited = await checkLimitUnlessOwner(request, "shots");
   if (limited) return limited;
   const form = await request.formData();
   const types = z

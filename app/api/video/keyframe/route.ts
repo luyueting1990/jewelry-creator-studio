@@ -1,4 +1,4 @@
-import { checkLimit } from "@/lib/limits";
+import { checkLimitUnlessOwner } from "@/lib/limits";
 import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
 import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces } from "@/lib/brief";
 import { checkJewelryMatch, describePiece, fileToPart, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
@@ -25,7 +25,7 @@ const WORN: Record<string, string> = {
  * Later stills get the first one as "anchor" so every shot has the same model, outfit and light.
  */
 export async function POST(request: Request) {
-  const limited = checkLimit(request, "video");
+  const limited = await checkLimitUnlessOwner(request, "stills");
   if (limited) return limited;
   if (!hasGeminiKey()) return Response.json({ error: "Video is not set up yet." }, { status: 503 });
 
@@ -70,19 +70,20 @@ export async function POST(request: Request) {
   const wearing = listPieces(types.data.map((type) => ({ type })));
   const prompt = [
     `The opening frame of one shot in a vertical 9:16 jewelry fashion film${concept ? ` ("${concept}")` : ""}. A real, photorealistic photo, shot on a high-end cinema camera, tack-sharp.`,
-    `Shot (follow its shot size, lens, angle and action exactly; a wide shot shows her full body or at least from the knees up, a macro fills the frame with the ear and earring): ${shot}`,
+    `SHOT (the most important instruction; it may be written casually by the user, so read its intent, and it overrides every default below: who is in frame, whether a person appears at all, where the jewelry is (worn, held in a hand, lying somewhere), time of day and light): ${shot}`,
+    "Follow the Shot's shot size, lens, angle and action exactly; a wide shot shows her full body or at least from the knees up, a macro fills the frame with the jewelry.",
     noModel
       ? `No person: ${wearing} styled in the scene${scene ? `. Setting: ${scene}` : ""}.`
-      : `A model wearing ${wearing}.${!model.length && !anchor && modelDescription ? ` The model is an AI-generated person: ${modelDescription}.` : ""}`,
-    `Look: ${look}. Mood: ${b.mood}.`,
-    "The PIECE jewelry is the hero: reproduce it exactly as in its photos (silhouette, every line and opening, colors, metal, proportions) and render it crisp with clean, smooth edges and correct real-world size. It is the only jewelry in the frame.",
+      : `Unless the Shot says no person is in frame (for example only a hand), a model wearing ${wearing}.${!model.length && !anchor && modelDescription ? ` The model is an AI-generated person: ${modelDescription}.` : ""}`,
+    `Look (unless the Shot says otherwise, e.g. daytime instead of night): ${look}. Mood: ${b.mood}.`,
+    "The PIECE jewelry is the hero: reproduce it exactly as in its photos (silhouette, every line and opening, colors, metal, proportions) and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
     ...blueprints,
     "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
-    noModel ? "" : "Earrings are always worn on her ears (both ears if visible), hanging from the earlobe at true size, never held in the hand or floating.",
+    noModel ? "" : "Unless the Shot says the jewelry is held or placed somewhere: earrings are worn on her ears (both ears if visible), hanging from the earlobe at true size, never floating. When the Shot says a hand holds the earrings, the hand holds that exact pair, at true size.",
     `Each PIECE keeps its own type (${types.data.join(", ")}): never turn it into a different kind of jewelry (an earring never becomes a ring or pendant).`,
     noModel || types.data.some((t) => t === "ring" || t === "bracelet")
       ? ""
-      : "Her hands, fingers and wrists wear NO jewelry at all. If the shot features her hand, the hand frames her face or ear so the earring on her ear stays clearly visible.",
+      : "Her hands, fingers and wrists never WEAR jewelry (no rings, no bracelets). Unless the Shot says the hand holds the earrings, a hand in the shot frames her face or ear so the earring on her ear stays clearly visible.",
     "Natural skin texture, natural hands. The pose is mid-movement (caught in motion), not a stiff posed portrait. No text, logos, graphics or effects.",
     fix ? `Change requested by the user: ${fix}.` : "",
   ]

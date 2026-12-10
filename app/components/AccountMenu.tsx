@@ -77,8 +77,14 @@ export function AccountMenu() {
         <div className="absolute right-0 z-40 mt-2 w-64 rounded-2xl border border-black/10 bg-white p-2 text-sm shadow-lg">
           <p className="truncate px-3 py-2 text-xs text-stone-500">{email}</p>
           <p className="px-3 pb-2">
-            <strong>{balance ?? "–"}</strong> {balance === 1 ? "shoot" : "shoots"} left
-            <span className="block text-xs text-stone-500">1 shoot = 4 photos or 1 video</span>
+            {balance !== null && balance !== undefined && balance >= 999 ? (
+              <strong>Unlimited shoots</strong>
+            ) : (
+              <>
+                <strong>{balance ?? "–"}</strong> {balance === 1 ? "shoot" : "shoots"} left
+              </>
+            )}
+            <span className="block text-xs text-stone-500">1 shoot = up to 4 photos or 1 Reel</span>
           </p>
           <Link
             href="/account#buy"

@@ -140,17 +140,28 @@ export default function TrendsPage() {
         <p className="text-xs text-stone-500">Save trends you like, or add a Reel you saw. Kept on this device.</p>
         <div className="mt-4 space-y-3 rounded-2xl border border-black/10 p-4">
           <p className="text-sm font-medium">Add a Reel</p>
+          <p className="text-xs text-stone-500">Upload the saved video so the AI can watch every shot. A link usually shares only the cover image and caption.</p>
+          {file ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-300 bg-stone-50 px-4 py-3 text-sm">
+              <span className="truncate">🎬 {file.name}</span>
+              <button type="button" onClick={() => setFile(null)} className="shrink-0 text-xs underline">
+                Remove
+              </button>
+            </div>
+          ) : (
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-stone-300 px-4 py-5 text-sm font-medium transition hover:border-stone-500 hover:bg-stone-50">
+              <span aria-hidden="true">＋</span> Upload the Reel video
+              <input type="file" accept="video/*,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="sr-only" />
+            </label>
+          )}
+          <p className="text-center text-xs text-stone-400">or</p>
           <input
             type="url"
             value={link}
             onChange={(e) => setLink(e.target.value)}
-            placeholder="Paste a Reel or TikTok link"
+            placeholder="Paste a Reel or TikTok link (look only)"
             className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm outline-none focus:border-black"
           />
-          <label className="block text-sm">
-            <span className="text-stone-600">or upload the saved video. Only an upload lets the AI watch every shot: a link usually shares just the cover image and caption.</span>
-            <input type="file" accept="video/*,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="mt-1 block text-sm" />
-          </label>
           <button
             type="button"
             onClick={analyse}

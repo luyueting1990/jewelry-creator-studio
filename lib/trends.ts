@@ -26,8 +26,8 @@ export function exampleLinks(t: Trend): { label: string; url: string }[] {
   const tags = (t.hashtags ?? []).map((h) => h.replace(/^#/, "").replace(/[^\w]/g, "")).filter(Boolean);
   return [
     // Hashtag pages only show videos tagged with that exact tag, unlike TikTok search, which drifts off topic.
-    ...(tags[0] ? [{ label: `#${tags[0]} on TikTok`, url: `https://www.tiktok.com/tag/${tags[0]}` }] : []),
-    ...(tags[0] ? [{ label: `#${tags[0]} on Instagram`, url: `https://www.instagram.com/explore/tags/${tags[0]}/` }] : []),
-    { label: "See examples on YouTube Shorts", url: `https://www.youtube.com/results?search_query=${q}+shorts` },
+    ...(tags[0] ? [{ label: `Browse #${tags[0]} on TikTok`, url: `https://www.tiktok.com/tag/${tags[0]}` }] : []),
+    ...(tags[0] ? [{ label: `Browse #${tags[0]} on Instagram`, url: `https://www.instagram.com/explore/tags/${tags[0]}/` }] : []),
+    { label: "Search YouTube Shorts", url: `https://www.youtube.com/results?search_query=${q}+shorts` },
   ];
 }

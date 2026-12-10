@@ -47,6 +47,7 @@ export function Studio() {
       return "";
     }
   });
+  const [fromReference, setFromReference] = useState(false);
   const [storyline, setStoryline] = useState(() => {
     // Arriving from Trends with "Make my version": the trend becomes the storyline.
     if (typeof window === "undefined") return "";
@@ -115,6 +116,11 @@ export function Studio() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       setBrief(json.brief);
+      // A reference video comes back as a beat-by-beat storyline: use it unless the user wrote their own.
+      if (json.referencePlan && !storyline.trim()) {
+        setStoryline(json.referencePlan);
+        setFromReference(true);
+      }
       setScale(json.scale);
       if (json.note) setError(json.note);
       setDemo(json.demo);
@@ -376,6 +382,9 @@ export function Studio() {
         />
         <label className="block text-sm font-medium">
           Storyline for the video <span className="font-normal text-stone-500">(optional with a reference, or use it on its own)</span>
+          {fromReference && !trendName && (
+            <span className="mt-1 block w-fit rounded-full bg-nwb-pink px-3 py-1 text-xs font-medium">✨ Filled in from your reference video: check it matches, edit freely</span>
+          )}
           {trendName && storyline.startsWith("Recreate the") && (
             <span className="mt-1 block w-fit rounded-full bg-nwb-pink px-3 py-1 text-xs font-medium">✨ Filled in from the trend: {trendName}</span>
           )}

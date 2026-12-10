@@ -69,9 +69,29 @@ export type VideoStatus =
   | { status: "done"; url: string }
   | { status: "failed"; error: string };
 
+/** Wan 2.6 image-to-video (Alibaba), for comparing with Kling. 720p 5 s ≈ $0.50. Returns "wan-<id>". */
+export const WAN_MODEL = process.env.FAL_WAN_MODEL ?? "wan/v2.6/image-to-video";
+
+export async function submitWanClip(imageUrl: string, prompt: string, negative?: string): Promise<string> {
+  const json = await fal(WAN_MODEL, {
+    method: "POST",
+    body: JSON.stringify({
+      prompt: prompt.slice(0, 1500),
+      image_url: imageUrl,
+      resolution: "720p",
+      duration: "5",
+      enable_prompt_expansion: false,
+      ...(negative ? { negative_prompt: negative.slice(0, 500) } : {}),
+    }),
+  });
+  return `wan-${json.request_id as string}`;
+}
+
 export async function videoStatus(id: string): Promise<VideoStatus> {
+  const wan = id.startsWith("wan-");
+  if (wan) id = id.slice(4);
   // fal's status/result URLs use the model's base path (first two segments).
-  const base = VIDEO_MODEL.split("/").slice(0, 2).join("/");
+  const base = (wan ? WAN_MODEL : VIDEO_MODEL).split("/").slice(0, 2).join("/");
   const s = await fal(`${base}/requests/${id}/status`);
   if (s.status === "IN_QUEUE" || s.status === "IN_PROGRESS")
     return { status: "processing" };

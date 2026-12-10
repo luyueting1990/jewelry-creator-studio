@@ -1,6 +1,6 @@
 import { checkLimit } from "@/lib/limits";
-import { currentUserId } from "@/lib/credits";
-import { hasFalKey, submitVideo } from "@/lib/fal";
+import { currentUserId, currentUserIsOwner } from "@/lib/credits";
+import { hasFalKey, submitVideo, submitWanClip } from "@/lib/fal";
 import { checkShootPass } from "@/lib/pass";
 import { z } from "zod";
 
@@ -10,6 +10,8 @@ const Body = z.object({
   image: z.string().startsWith("data:image/").max(4_000_000),
   prompt: z.string().min(1).max(600),
   pass: z.string().max(200),
+  /** Owner-only: try another video model. */
+  engine: z.enum(["kling", "wan"]).optional(),
 });
 
 /**
@@ -23,14 +25,15 @@ export async function POST(request: Request) {
   const body = Body.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "Make the stills first." }, { status: 400 });
   const uid = await currentUserId();
-  if (!uid || !checkShootPass(uid, body.data.pass)) return Response.json({ error: "Make the stills first (they include the video)." }, { status: 403 });
+  const owner = await currentUserIsOwner().catch(() => false);
+  if (!uid || (!owner && !checkShootPass(uid, body.data.pass))) return Response.json({ error: "Make the stills first (they include the video)." }, { status: 403 });
   try {
-    const id = await submitVideo(
-      body.data.image,
-      `${body.data.prompt} Fluid, natural, continuous motion like a real fashion film; the camera moves with intent. The earrings stay exactly as in the image, only swinging naturally with her movement. Photoreal.`,
-      5,
-      "morphing jewelry, changing earrings, extra jewelry, warped face, extra fingers, blur, flicker, text, watermark, slow motion, frozen",
-    );
+    const motion = `${body.data.prompt} Fluid, natural, continuous motion like a real fashion film; the camera moves with intent. The earrings stay exactly as in the image, only swinging naturally with her movement. Photoreal.`;
+    const avoid = "morphing jewelry, changing earrings, extra jewelry, warped face, extra fingers, blur, flicker, text, watermark, slow motion, frozen";
+    const id =
+      owner && body.data.engine === "wan"
+        ? await submitWanClip(body.data.image, motion, avoid)
+        : await submitVideo(body.data.image, motion, 5, avoid);
     return Response.json({ id });
   } catch (err) {
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't animate it" }, { status: 502 });

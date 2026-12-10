@@ -113,7 +113,7 @@ export async function POST(request: Request) {
 
   try {
     const raw = await generateJson(parts);
-    const brief = BriefSchema.parse(raw);
+    const brief = { ...BriefSchema.parse(raw), reference: hasFile || (Boolean(link) && !linkNote) };
     return Response.json({ brief, scale, demo: false, note: linkNote || undefined });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";

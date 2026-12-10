@@ -1,4 +1,4 @@
-import type { Brief } from "./brief";
+import { hasVideoReference, type Brief } from "./brief";
 import { generateJson, type Part } from "./gemini";
 import { MOTIONS } from "./motion";
 import { weeklyTrends } from "./weekly-trends";
@@ -20,7 +20,7 @@ export async function directVideo(opts: {
 }): Promise<{ concept: string; script: string; shots: { prompt: string; seconds: number }[] }> {
   // With no storyline from the user, ride one of this week's trends so the video feels current.
   let trendLine = "";
-  const hasReference = Boolean(opts.brief.camera && opts.brief.camera !== "static");
+  const hasReference = hasVideoReference(opts.brief);
   if (!opts.storyline && !hasReference) {
     const weekly = await weeklyTrends().catch(() => null);
     const pick = weekly?.trends[Math.floor(Math.random() * weekly.trends.length)];

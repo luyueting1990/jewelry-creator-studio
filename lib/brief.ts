@@ -11,6 +11,8 @@ export const BriefSchema = z.object({
   camera: z
     .string()
     .describe("Camera movement and pacing, only when the reference is a video; otherwise 'static'"),
+  /** Set by the server: true only when the user gave a reference video or image. A camera line alone is not a reference. */
+  reference: z.boolean().optional(),
   music: z
     .object({
       style: z.string().describe("Genre and feel, e.g. dreamy synth-pop"),
@@ -177,4 +179,9 @@ export function stackingLine(pieces: Pick<Piece, "type">[]): string {
 export function bodiesFor(pieces: Pick<Piece, "type">[]): string {
   const bodies = [...new Set(pieces.map((p) => JEWELRY[p.type].body))];
   return bodies.length < 2 ? bodies[0] : `${bodies.slice(0, -1).join(", ")} and ${bodies.at(-1)}`;
+}
+
+/** True only when the user really gave a reference with movement to copy. */
+export function hasVideoReference(b: { reference?: boolean; camera?: string }): boolean {
+  return b.reference === true && Boolean(b.camera) && b.camera !== "static";
 }

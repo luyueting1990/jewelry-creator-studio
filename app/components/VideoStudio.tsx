@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Brief, JewelryType } from "@/lib/brief";
+import { hasVideoReference, type Brief, type JewelryType } from "@/lib/brief";
 import { cutClips, exportVideo, type Resolution } from "@/lib/export-video";
 import { LOOKS } from "@/lib/looks";
 import { createShoot, saveShot } from "@/lib/library";
@@ -57,7 +57,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const [versions, setVersions] = useState<Version[]>([]);
   const [view, setView] = useState(0);
   const [making, setMaking] = useState(false);
-  const [motion, setMotion] = useState<string>(brief.camera && brief.camera !== "static" ? "ref" : "director");
+  const [motion, setMotion] = useState<string>(hasVideoReference(brief) ? "ref" : "director");
   const [pass, setPass] = useState(paidPass ?? "");
   const [help, setHelp] = useState<string | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -385,7 +385,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         <div className="mt-5 rounded-2xl border border-black/10 bg-stone-50 p-4">
           {!plan ? (
             <>
-              {(trendName || storyline || (brief.camera && brief.camera !== "static")) && (
+              {(trendName || storyline || hasVideoReference(brief)) && (
                 <p className="mb-2 rounded-lg bg-nwb-lilac/40 px-3 py-2 text-xs">
                   {trendName
                     ? `🔥 Following your trend: ${trendName}. The plan copies its hook, shots and pacing.`

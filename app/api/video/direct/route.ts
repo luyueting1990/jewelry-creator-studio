@@ -1,6 +1,6 @@
 import { checkLimit } from "@/lib/limits";
 import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
-import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor } from "@/lib/brief";
+import { BriefSchema, JewelryTypeSchema, MAX_PIECES, hasVideoReference, listPieces, maxPiecesFor } from "@/lib/brief";
 import { describePiece, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
 import { makeGeminiVideoFrom, type VideoInput } from "@/lib/gemini-video";
 import { hasFalKey, submitReferenceVideo } from "@/lib/fal";
@@ -119,10 +119,10 @@ export async function POST(request: Request) {
         ? `Follow this shot script exactly, with hard cuts between shots: ${plan.script}`
         : picked
         ? `Motion: ${picked.prompt}`
-        : b.camera && b.camera !== "static"
+        : hasVideoReference(b)
           ? `Copy the reference video's camera movement, action and pacing: ${b.camera}.`
           : "Motion: slow, smooth cinematic push-in toward the jewelry.",
-      `Framing like the reference: ${b.framing}. Pose: ${b.pose}.`,
+      hasVideoReference(b) ? `Framing like the reference: ${b.framing}. Pose: ${b.pose}.` : "",
       cameraLine(String(form.get("angle") ?? ""), String(form.get("move") ?? "")),
       storyline ? `What happens: ${storyline}.` : "",
       `Lighting: ${b.lighting}. Background: ${b.background}. Palette: ${b.palette.join(", ")}. Mood: ${b.mood}.`,

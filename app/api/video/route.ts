@@ -1,7 +1,7 @@
 import { checkLimit } from "@/lib/limits";
 import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
 import { checkFramePass, framePass, hashImage } from "@/lib/pass";
-import { BriefSchema } from "@/lib/brief";
+import { BriefSchema, hasVideoReference } from "@/lib/brief";
 import { hasFalKey, submitVideo } from "@/lib/fal";
 import { makeGeminiVideo } from "@/lib/gemini-video";
 import { hasGeminiKey } from "@/lib/gemini";
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     : body.data.motion === "director"
       ? await directVideo({ brief, wearing: "the jewelry in this photo", noModel: false, seconds: secs, storyline, revision, photos: [dataUrlToPart(body.data.image)] }).catch(() => null)
       : null;
-  const fromRef = brief.camera && brief.camera !== "static" ? `Copy the reference's camera movement, action and pacing: ${brief.camera}.` : "";
+  const fromRef = hasVideoReference(brief) ? `Copy the reference's camera movement, action and pacing: ${brief.camera}.` : "";
   const motion = plan?.script ? { prompt: `Follow this shot script exactly, with hard cuts between shots: ${plan.script}` } : (picked ?? (fromRef ? { prompt: fromRef } : undefined));
   const prompt = [
     motion

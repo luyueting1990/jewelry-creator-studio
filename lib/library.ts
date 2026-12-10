@@ -38,11 +38,12 @@ export async function createShoot(input: { jewelryType: string; pieceCount: numb
 }
 
 /** Uploads one generated photo into the user's private folder and records it. */
-export async function saveShot(shootId: string, shot: { url: string; slot: number; version: number; revision?: string }) {
+export async function saveShot(shootId: string, shot: { url?: string; blob?: Blob; slot: number; version: number; revision?: string }) {
   const supabase = supabaseBrowser();
   const uid = await currentUserId();
   if (!supabase || !uid) return;
-  const blob = await dataUrlToBlob(shot.url);
+  // A Blob is passed straight through: fetching a large video blob: URL can fail in the browser.
+  const blob = shot.blob ?? (await dataUrlToBlob(shot.url ?? ""));
   const ext = blob.type === "video/mp4" ? "mp4" : blob.type === "image/jpeg" ? "jpg" : "png";
   const path = `${uid}/${shootId}/${shot.slot + 1}-v${shot.version}.${ext}`;
   const up = await supabase.storage.from("shoots").upload(path, blob, { contentType: blob.type, upsert: true });

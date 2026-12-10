@@ -208,8 +208,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     try {
       const id = await createShoot({ jewelryType: types[0] ?? "earring", pieceCount: types.length, brief, scale: "reel" });
       if (!id) return;
-      const url = URL.createObjectURL(blob);
-      await saveShot(id, { url, slot: 0, version: 1, revision: plan?.concept.slice(0, 200) });
+      await saveShot(id, { blob, slot: 0, version: 1, revision: plan?.concept.slice(0, 200) });
       await Promise.all(list.flatMap((s, i) => (s.image ? [saveShot(id, { url: s.image, slot: i + 1, version: 1 })] : [])));
       setSaved("Saved to My shoots.");
     } catch (e) {

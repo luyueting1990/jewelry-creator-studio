@@ -51,6 +51,7 @@ export async function submitVideo(
   prompt: string,
   seconds = 5,
   negative?: string,
+  tailImageUrl?: string,
 ): Promise<string> {
   const json = await fal(VIDEO_MODEL, {
     method: "POST",
@@ -59,6 +60,7 @@ export async function submitVideo(
       image_url: imageUrl,
       duration: seconds > 5 ? "10" : "5",
       ...(negative ? { negative_prompt: negative, cfg_scale: 0.6 } : {}),
+      ...(tailImageUrl ? { tail_image_url: tailImageUrl } : {}),
     }),
   });
   return json.request_id as string;

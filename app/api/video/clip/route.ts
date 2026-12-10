@@ -7,7 +7,9 @@ import { z } from "zod";
 export const maxDuration = 60;
 
 const Body = z.object({
-  image: z.string().startsWith("data:image/").max(4_000_000),
+  image: z.string().startsWith("data:image/").max(2_000_000),
+  /** Optional approved end frame: the clip moves from image to end, so faces stay known. */
+  end: z.string().startsWith("data:image/").max(2_000_000).optional(),
   prompt: z.string().min(1).max(600),
   pass: z.string().max(200),
   /** Owner-only: try another video model. */
@@ -33,7 +35,7 @@ export async function POST(request: Request) {
     const id =
       owner && body.data.engine === "wan"
         ? await submitWanClip(body.data.image, motion, avoid)
-        : await submitVideo(body.data.image, motion, 5, avoid);
+        : await submitVideo(body.data.image, motion, 5, avoid, body.data.end);
     return Response.json({ id });
   } catch (err) {
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't animate it" }, { status: 502 });

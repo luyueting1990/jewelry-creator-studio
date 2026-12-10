@@ -61,6 +61,9 @@ export async function POST(request: Request) {
     if (d) blueprints.push(`PIECE ${i + 1} exact design: ${d}`);
   }
   const anchor = files(form, "anchor")[0];
+  // End frame: the same shot a moment later, drawn from its approved start frame.
+  const startFrame = files(form, "start")[0];
+  if (startFrame) parts.push({ text: "START FRAME of this same shot (approved). Keep the same model, face, hair, makeup, outfit, jewelry, place, light and color grade:" }, await fileToPart(startFrame));
   if (anchor) parts.push({ text: "ANCHOR: another still of this same film. Copy ONLY the model's identity (face, hair, makeup), the outfit, the backdrop and the color grade. Do NOT copy its framing, camera distance, angle or pose: this shot must look clearly different, framed exactly as the Shot says:" }, await fileToPart(anchor));
   const model = noModel ? [] : files(form, "model").slice(0, 1);
   if (model.length) parts.push({ text: "MODEL: use only this person's face, hair and look (ignore any jewelry she wears):" }, await fileToPart(model[0]));
@@ -69,7 +72,9 @@ export async function POST(request: Request) {
 
   const wearing = listPieces(types.data.map((type) => ({ type })));
   const prompt = [
-    `The opening frame of one shot in a vertical 9:16 jewelry fashion film${concept ? ` ("${concept}")` : ""}. A real, photorealistic photo, shot on a high-end cinema camera, tack-sharp.`,
+    startFrame
+      ? `The CLOSING frame of one shot in a vertical 9:16 jewelry fashion film${concept ? ` ("${concept}")` : ""}, about two seconds after the START FRAME: the action in the Shot has happened and the camera has continued its move. A real, photorealistic photo, tack-sharp. If she turns toward the camera in this shot, her face is clearly visible here.`
+      : `The opening frame of one shot in a vertical 9:16 jewelry fashion film${concept ? ` ("${concept}")` : ""}. A real, photorealistic photo, shot on a high-end cinema camera, tack-sharp.`,
     `SHOT (the most important instruction; it may be written casually by the user, so read its intent, and it overrides every default below: who is in frame, whether a person appears at all, where the jewelry is (worn, held in a hand, lying somewhere), time of day and light): ${shot}`,
     "Follow the Shot's shot size, lens, angle and action exactly; a wide shot shows her full body or at least from the knees up, a macro fills the frame with the jewelry.",
     noModel
@@ -84,6 +89,7 @@ export async function POST(request: Request) {
     noModel || types.data.some((t) => t === "ring" || t === "bracelet")
       ? ""
       : "Her hands, fingers and wrists never WEAR jewelry (no rings, no bracelets). Unless the Shot says the hand holds the earrings, a hand in the shot frames her face or ear so the earring on her ear stays clearly visible.",
+    noModel || startFrame ? "" : "If her face appears at any point in this shot (she turns toward the camera, looks up, a reveal), it is already visible in this first frame, at least in profile: never start on the back of her head and reveal her face later.",
     "Natural skin texture, natural hands. The pose is mid-movement (caught in motion), not a stiff posed portrait. No text, logos, graphics or effects.",
     fix ? `Change requested by the user: ${fix}.` : "",
   ]

@@ -31,7 +31,17 @@ type Props = {
   modelDescription?: string;
 };
 
-type Still = { image: string | null; blob: Blob | null; warning: string; busy: boolean; error?: string; /** Its animated clip, kept so only redone stills are animated again. */ clip?: string };
+type Still = {
+  image: string | null;
+  blob: Blob | null;
+  warning: string;
+  busy: boolean;
+  error?: string;
+  /** The approved end frame: the clip moves from start to end, so her face is never invented. */
+  end?: { image: string; blob: Blob } | null;
+  /** Its animated clip, kept so only redone stills are animated again. */
+  clip?: string;
+};
 
 /** Shrinks a still to a ~1080-wide JPEG so it fits in requests. */
 async function toJpeg(dataUrl: string): Promise<{ url: string; blob: Blob }> {
@@ -176,7 +186,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   // Image-first mini movie (video mode with a plan): one approved still per shot, then each still is animated and cut together.
   const imageFirst = Boolean(directForm);
 
-  async function requestStill(i: number, anchor: Blob | null, currentPass: string): Promise<{ still: Still; pass: string }> {
+  async function requestStill(i: number, anchor: Blob | null, currentPass: string, startOf?: Blob): Promise<{ still: Still; pass: string }> {
     if (!directForm || !plan) throw new Error("Plan the mini movie first.");
     const form = directForm();
     form.set("brief", JSON.stringify(brief));
@@ -185,6 +195,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     form.set("look", look);
     if (currentPass) form.set("pass", currentPass);
     if (anchor) form.append("anchor", new File([anchor], "anchor.jpg", { type: "image/jpeg" }));
+    if (startOf) form.append("start", new File([startOf], "start.jpg", { type: "image/jpeg" }));
     const res = await fetch("/api/video/keyframe", { method: "POST", body: form });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error);
@@ -206,6 +217,17 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     }
   }
 
+  /** Makes the end frame for shot i from its approved start, then stores both. */
+  async function withEnd(i: number, start: Still, currentPass: string): Promise<Still> {
+    if (!start.blob) return start;
+    try {
+      const r = await requestStill(i, null, currentPass, start.blob);
+      return r.still.image && r.still.blob ? { ...start, end: { image: r.still.image, blob: r.still.blob } } : start;
+    } catch {
+      return { ...start, end: null }; // the shot still works from its start frame alone
+    }
+  }
+
   async function makeStills() {
     if (!plan) return;
     setError("");
@@ -216,18 +238,21 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       const first = await requestStill(0, null, pass);
       setPass(first.pass);
       window.dispatchEvent(new Event("jcs-credits-changed"));
-      setStills((all) => all && all.map((s, j) => (j === 0 ? first.still : s)));
-      await Promise.all(
-        plan.shots.slice(1).map(async (_, k) => {
+      setStills((all) => all && all.map((s, j) => (j === 0 ? { ...first.still, busy: true } : s)));
+      await Promise.all([
+        withEnd(0, first.still, first.pass).then((done) => setStills((all) => all && all.map((s, j) => (j === 0 ? done : s)))),
+        ...plan.shots.slice(1).map(async (_, k) => {
           const i = k + 1;
           try {
             const r = await requestStill(i, first.still.blob, first.pass);
-            setStills((all) => all && all.map((s, j) => (j === i ? r.still : s)));
+            setStills((all) => all && all.map((s, j) => (j === i ? { ...r.still, busy: true } : s)));
+            const done = await withEnd(i, r.still, first.pass);
+            setStills((all) => all && all.map((s, j) => (j === i ? done : s)));
           } catch (e) {
             setStills((all) => all && all.map((s, j) => (j === i ? { ...s, busy: false, error: e instanceof Error ? e.message : "Failed" } : s)));
           }
         }),
-      );
+      ]);
     } catch (e) {
       setStills(null);
       setError(e instanceof Error ? e.message : "Couldn't make the stills.");
@@ -241,7 +266,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     try {
       const r = await requestStill(i, anchor, pass);
       setPass(r.pass);
-      setStills((all) => all && all.map((s, j) => (j === i ? r.still : s)));
+      setStills((all) => all && all.map((s, j) => (j === i ? { ...r.still, busy: true } : s)));
+      const done = await withEnd(i, r.still, r.pass);
+      setStills((all) => all && all.map((s, j) => (j === i ? done : s)));
     } catch (e) {
       setStills((all) => all && all.map((s, j) => (j === i ? { ...s, busy: false, error: e instanceof Error ? e.message : "Failed" } : s)));
     }
@@ -260,7 +287,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
           const res = await fetch("/api/video/clip", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ image: s.image, prompt: plan.shots[i].prompt, pass }),
+            body: JSON.stringify({ image: s.image, end: s.end?.image, prompt: plan.shots[i].prompt, pass }),
           });
           const json = await res.json();
           if (!res.ok) throw new Error(json.error);
@@ -434,7 +461,23 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                       {stills.map((s, i) => (
                         <div key={i} className="space-y-1">
                           <div className="flex aspect-[9/16] items-center justify-center overflow-hidden rounded-xl bg-stone-200 text-center text-xs text-stone-500">
-                            {s.busy ? "Making still…" : s.image ? <img src={s.image} alt={`Shot ${i + 1} still`} className="h-full w-full object-cover" /> : s.error ?? ""}
+                            {s.image ? (
+                              <div className="relative h-full w-full">
+                                <img src={s.image} alt={`Shot ${i + 1} still`} className="h-full w-full object-cover" />
+                                {s.end ? (
+                                  <span className="absolute bottom-1.5 right-1.5 w-1/3 overflow-hidden rounded-md border-2 border-white shadow">
+                                    <img src={s.end.image} alt={`Shot ${i + 1} end frame`} className="aspect-[9/16] w-full object-cover" />
+                                    <span className="absolute inset-x-0 bottom-0 bg-black/60 text-[9px] text-white">end</span>
+                                  </span>
+                                ) : s.busy ? (
+                                  <span className="absolute bottom-1.5 right-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-white">making end…</span>
+                                ) : null}
+                              </div>
+                            ) : s.busy ? (
+                              "Making still…"
+                            ) : (
+                              s.error ?? ""
+                            )}
                           </div>
                           <div className="flex items-center justify-between text-xs">
                             <span className="text-stone-500">Shot {i + 1}</span>
@@ -449,7 +492,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                   )}
                   <p className="mt-3 text-xs text-stone-600">
                     {!stills
-                      ? "Step 1: the AI makes one picture per shot with your real jewelry. Check them, redo any you don't like (free), then bring them to life."
+                      ? "Step 1: the AI makes a start and an end picture for each shot with your real jewelry. Check them, redo any you don't like (free), then bring them to life: each shot moves from its start to its end, so faces stay the same."
                       : "Edit a shot's text above and press Redo to change that still. When all look right, bring them to life."}
                   </p>
                   <div className="mt-3 flex flex-wrap items-center gap-2">

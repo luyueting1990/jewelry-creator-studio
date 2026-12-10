@@ -31,7 +31,7 @@ type Props = {
   modelDescription?: string;
 };
 
-type Still = { image: string | null; blob: Blob | null; warning: string; busy: boolean; error?: string };
+type Still = { image: string | null; blob: Blob | null; warning: string; busy: boolean; error?: string; /** Its animated clip, kept so only redone stills are animated again. */ clip?: string };
 
 /** Shrinks a still to a ~1080-wide JPEG so it fits in requests. */
 async function toJpeg(dataUrl: string): Promise<{ url: string; blob: Blob }> {
@@ -75,7 +75,6 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const [look, setLook] = useState("brief");
   const [stills, setStills] = useState<Still[] | null>(null);
   const [cutting, setCutting] = useState("");
-  const [clipUrls, setClipUrls] = useState<string[]>([]);
   const [saved, setSaved] = useState("");
   const timers = useRef<number[]>([]);
 
@@ -211,7 +210,6 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     if (!plan) return;
     setError("");
     const n = plan.shots.length;
-    setClipUrls([]);
     setStills(Array.from({ length: n }, () => ({ image: null, blob: null, warning: "", busy: true })));
     try {
       // The first still sets the model, outfit and light; the others copy it.
@@ -239,7 +237,6 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   async function redoStill(i: number) {
     if (!stills) return;
     const anchor = stills.find((s, j) => j !== i && s.blob)?.blob ?? null;
-    setClipUrls([]);
     setStills(stills.map((s, j) => (j === i ? { ...s, busy: true, error: undefined } : s)));
     try {
       const r = await requestStill(i, anchor, pass);
@@ -256,9 +253,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     setDownload(null);
     setCutting("Bringing each shot to life… about 2 minutes, keep this page open");
     try {
-      // If only the cutting failed last time, reuse the clips (they're already paid for).
-      const urls = clipUrls.length === stills.length ? clipUrls : await Promise.all(
+      // Shots that already have a clip keep it (already paid for); only new or redone stills are animated.
+      const urls = await Promise.all(
         stills.map(async (s, i) => {
+          if (s.clip) return s.clip;
           const res = await fetch("/api/video/clip", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -269,7 +267,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
           for (;;) {
             await sleep(5000);
             const st = await fetch(`/api/video/${encodeURIComponent(json.id)}`).then((r) => r.json());
-            if (st.status === "done" && st.url) return st.url as string;
+            if (st.status === "done" && st.url) {
+              setStills((all) => all && all.map((x, j) => (j === i ? { ...x, clip: st.url } : x)));
+              return st.url as string;
+            }
             if (st.status !== "processing") throw new Error(st.error || "A shot failed");
           }
         }),
@@ -277,7 +278,6 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       setCutting("Cutting the shots together…");
       const total = plan.shots.reduce((n, x) => n + x.seconds, 0) || seconds;
       const lens = plan.shots.map((x) => Math.min(5, Math.max(1, (x.seconds * seconds) / total)));
-      setClipUrls(urls);
       const blob = await cutClips(urls, lens, (p) => setCutting(`Cutting the shots together… ${Math.round(p * 100)}%`));
       const movieUrl = URL.createObjectURL(blob);
       void saveReel(blob, stills);
@@ -465,7 +465,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                           disabled={Boolean(cutting) || stills.some((s) => s.busy || !s.image)}
                           className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-50"
                         >
-                          {cutting || "🎬 Bring it to life (included)"}
+                          {cutting || (stills.some((s) => s.clip) ? "🎬 Bring it to life again (only redone shots are re-filmed)" : "🎬 Bring it to life (included)")}
                         </button>
                         <button type="button" onClick={makeStills} disabled={Boolean(cutting) || stills.some((s) => s.busy)} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
                           Redo all stills

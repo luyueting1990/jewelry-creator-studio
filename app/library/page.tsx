@@ -64,6 +64,7 @@ export default function Library() {
           to see your saved shoots.
         </p>
       )}
+      {signedIn !== false && supabase && shoots === null && !error && <p className="mt-6 text-sm text-stone-500">Loading your shoots…</p>}
       {error && <p className="mt-6 rounded-lg border border-stone-300 bg-stone-100 px-4 py-3 text-sm">{error}</p>}
       {shoots?.length === 0 && (
         <p className="mt-6 text-sm text-stone-600">No saved shoots yet. Photos and Reels you make while signed in are saved here automatically.</p>
@@ -97,7 +98,7 @@ export default function Library() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={x.url} alt={`Shot ${x.slot + 1}, version ${x.version}`} className="aspect-[4/5] w-full rounded-lg object-cover" />
                     <span className="mt-1 block text-xs text-stone-500">
-                      Shot {x.slot + 1} · v{x.version}
+                      {s.shots.some((y) => y.path.endsWith(".mp4")) ? `Still ${x.slot}` : `Shot ${x.slot + 1} · v${x.version}`}
                     </span>
                   </a>
                 ) : null,

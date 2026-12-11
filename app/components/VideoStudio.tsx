@@ -361,7 +361,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
 
   async function redoStill(i: number) {
     if (!stills) return;
-    const anchor = stills.find((s, j) => j !== i && s.blob)?.blob ?? null;
+    // Copy the model from a still that shows her: a hand-only shot has no face, hair or outfit to copy.
+    const handOnly = (j: number) => /off-camera hand|not in frame|no person|only (a|the) hand/i.test(plan?.shots[j]?.prompt ?? "");
+    const anchor = (stills.find((s, j) => j !== i && s.blob && !handOnly(j)) ?? stills.find((s, j) => j !== i && s.blob))?.blob ?? null;
     setStills(stills.map((s, j) => (j === i ? { ...s, busy: true, error: undefined } : s)));
     try {
       const r = await requestStill(i, anchor, pass);

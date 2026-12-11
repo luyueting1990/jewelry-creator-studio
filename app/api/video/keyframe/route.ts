@@ -1,7 +1,7 @@
 import { checkLimitUnlessOwner } from "@/lib/limits";
 import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
 import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces } from "@/lib/brief";
-import { checkJewelryMatch, describePiece, fileToPart, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
+import { checkJewelryMatch, describePiece, fileToPart, generateImage, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
 import { checkShootPass, shootPass } from "@/lib/pass";
 import { lookLine } from "@/lib/looks";
 import { z } from "zod";
@@ -41,6 +41,7 @@ export async function POST(request: Request) {
   const parts: Part[] = [];
   const productParts: Part[] = [];
   const blueprints: string[] = [];
+  const wornParts: Part[] = []; // the first piece's photos of it being worn (not the clean close-up)
   for (const [i, type] of types.data.entries()) {
     const all = files(form, `product${i}`);
     if (!all.length) return Response.json({ error: "Add photos for each piece." }, { status: 400 });
@@ -48,18 +49,38 @@ export async function POST(request: Request) {
     const photos = [...all.filter((f) => f.name.includes("-clean")), ...all.filter((f) => !f.name.includes("-clean"))].slice(0, 4);
     const ps = await Promise.all(photos.map(fileToPart));
     productParts.push(...ps);
+    if (i === 0) photos.forEach((f, k) => !f.name.includes("-clean") && wornParts.push(ps[k]));
     const kind = mismatched.has(i) ? "mismatched earring pair" : type;
     parts.push({ text: `PIECE ${i + 1} (${kind}). The real product: copy it exactly, including HOW it sits on the body as the worn photos show (ignore the person in them):` }, ...ps);
     const d = await describePiece(kind, ps).catch(() => "");
     if (d) blueprints.push(`PIECE ${i + 1} exact design: ${d}`);
   }
   const anchor = files(form, "anchor")[0];
+  const startFrameFile = files(form, "start")[0];
+  // Close-ups start from the brand's own worn photo, edited around the earring (the way Kive does it), so the
+  // earring is the real one and is never redrawn. Wider shots still draw the scene from the references.
+  const closeUp = /close[- ]?up|macro|on her ear|ear fills|fill(s)? the frame/i.test(shot);
+  let base: Part | null = null;
+  if (closeUp && !startFrameFile && types.data.length === 1 && types.data[0] === "earring" && wornParts.length) {
+    const pick = (await generateJson(
+      [...wornParts, { text: `Which of these ${wornParts.length} photos shows the earring worn on an ear the largest and sharpest? Reply JSON {"index": n} with n from 0, or {"index": -1} if none shows it worn.` }],
+      { temperature: 0 },
+    ).catch(() => null)) as { index?: number } | null;
+    const n = Number(pick?.index);
+    if (Number.isInteger(n) && n >= 0 && n < wornParts.length) base = wornParts[n];
+  }
+  if (base) {
+    parts.unshift(
+      { text: "BASE PHOTO (the brand's real product photo). EDIT THIS PHOTO instead of drawing a new one. Keep the ear, the skin right around it and the earring EXACTLY as they are, untouched: do not redraw, move, resize or restyle the earring. Change everything else to fit the Shot and the look: background, light and color grade, the hair (color and cut as the model description says), clothing at the edges. Keep it a tight close-up so the earring stays large and sharp, reframed to vertical 9:16:" },
+      base,
+    );
+  }
   // A shot that is the same frame as another (a reveal: same hand, same earring, same spot, only the model added
   // or removed) is drawn as an edit of that still, so everything else stays identical across the cut.
   const same = files(form, "same")[0];
   if (same) parts.push({ text: "SAME FRAME: this exact photo is the other side of a hard cut. Keep the camera, framing, background, light, any hand, how it holds the jewelry, and the jewelry itself exactly the same, pixel for pixel where possible. Change ONLY what the Shot says changes (for example: the model is now there, or not there yet):" }, await fileToPart(same));
   // End frame: the same shot a moment later, drawn from its approved start frame.
-  const startFrame = files(form, "start")[0];
+  const startFrame = startFrameFile;
   if (startFrame) parts.push({ text: "START FRAME of this same shot (approved). Keep the same model, face, hair, makeup, outfit, jewelry, place, light and color grade:" }, await fileToPart(startFrame));
   if (anchor) parts.push({ text: "ANCHOR: another still of this same film. Copy ONLY the model's identity (face, hair, makeup), the outfit, the backdrop and the color grade. Do NOT copy its framing, camera distance, angle or pose: this shot must look clearly different, framed exactly as the Shot says:" }, await fileToPart(anchor));
   const model = noModel ? [] : files(form, "model").slice(0, 1);
@@ -82,6 +103,7 @@ export async function POST(request: Request) {
     "The PIECE jewelry is the hero: copy it from its photos, never redesign it. Keep the same parts and exactly how they sit on the ear, as in the worn product photos (for example a front piece on the lobe with a post through the piercing and a part hanging from behind the lobe stays exactly that way; never turn it into a hook earring or a dangle hanging under the front piece), the same silhouette, every line and opening, colors, metal and proportions and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
     ...blueprints,
     "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
+    closeUp ? "In this close-up the jewelry is large: it fills at least a quarter of the frame, tack-sharp, every detail visible." : "",
     noModel ? "" : "Unless the Shot says the jewelry is held or placed somewhere: earrings are worn on her ears (both ears if visible), placed exactly as in the worn product photos, at true size, never floating. When the Shot says a hand holds an earring, the hand holds exactly what the Shot says (one earring or the pair), at true size, pinched between thumb and finger by its bottom tip so the earring hangs upright as when worn, never lying flat on the palm. When the Shot shows her AND a hand holding earrings (a reveal), she ALSO wears the same earrings on her ears: frame her close enough (head and shoulders or closer), hair tucked behind her ears, so the earrings on her ears are clearly visible and in focus, as well as the pair in the hand.",
     `Each PIECE keeps its own type (${types.data.join(", ")}): never turn it into a different kind of jewelry (an earring never becomes a ring or pendant).`,
     noModel || types.data.some((t) => t === "ring" || t === "bracelet")

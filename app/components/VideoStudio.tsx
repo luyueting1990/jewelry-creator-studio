@@ -323,6 +323,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   /** Makes the end frame for shot i from its approved start, then stores both. */
   async function withEnd(i: number, start: Still, currentPass: string): Promise<Still> {
     if (!start.blob) return start;
+    // A close-up's start is the brand's real photo, edited; a drawn end frame would redraw the earring, so it animates from the start alone.
+    if (/close[- ]?up|macro|on her ear|ear fills|fill(s)? the frame/i.test(plan?.shots[i]?.prompt ?? "")) return { ...start, busy: false };
     try {
       const r = await requestStill(i, null, currentPass, start.blob);
       return r.still.image && r.still.blob ? { ...start, end: { image: r.still.image, blob: r.still.blob } } : start;

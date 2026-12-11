@@ -327,7 +327,15 @@ export function PiecesEditor({
               </button>
             ))}
           </div>
-          {p.fromLink && <ProductLink onLoaded={(patch) => update(p.id, patch)} />}
+          {p.fromLink && (
+            <ProductLink
+              onLoaded={(patch) => {
+                // A product this brand already checked comes back with its confirmed description.
+                const saved = patch.title ? savedDescription(patch.title) : undefined;
+                update(p.id, saved ? { ...patch, description: saved } : patch);
+              }}
+            />
+          )}
           {p.fromLink ? (
             p.photos.length > 0 && (
               <PhotoPicker
@@ -366,7 +374,15 @@ export function PiecesEditor({
               </span>
             </label>
           )}
-          {p.photos.length > 0 && <PieceCheck piece={p} onChange={(description) => update(p.id, { description })} />}
+          {p.photos.length > 0 && (
+            <PieceCheck
+              piece={p}
+              onChange={(description) => {
+                update(p.id, { description });
+                if (p.title && description !== undefined) rememberDescription(p.title, description);
+              }}
+            />
+          )}
           {p.type === "earring" && (
             <fieldset>
               <legend className="text-sm font-medium">
@@ -460,4 +476,23 @@ function PieceCheck({ piece, onChange }: { piece: PieceDraft; onChange: (descrip
       {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
     </div>
   );
+}
+
+/** Confirmed descriptions, kept on this device per product (by its listing title), so each product is checked once. */
+const DESC_KEY = "nwb-piece-descriptions";
+function savedDescription(title: string): string | undefined {
+  try {
+    return (JSON.parse(localStorage.getItem(DESC_KEY) ?? "{}") as Record<string, string>)[title];
+  } catch {
+    return undefined;
+  }
+}
+function rememberDescription(title: string, description: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem(DESC_KEY) ?? "{}") as Record<string, string>;
+    all[title] = description.slice(0, 900);
+    localStorage.setItem(DESC_KEY, JSON.stringify(all));
+  } catch {
+    /* storage unavailable: it still works for this session */
+  }
 }

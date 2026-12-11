@@ -81,10 +81,10 @@ export async function POST(request: Request) {
       ? `No person: ${wearing} styled in the scene${scene ? `. Setting: ${scene}` : ""}.`
       : `Unless the Shot says no person is in frame (for example only a hand), a model wearing ${wearing}.${!model.length && modelDescription ? ` The model is an AI-generated person: ${modelDescription}. Match this description exactly (hair color, skin, face, outfit), even if an earlier still shows no person.` : ""}`,
     `Look (unless the Shot says otherwise, e.g. daytime instead of night): ${look}. Mood: ${b.mood}.`,
-    "The PIECE jewelry is the hero: reproduce it exactly as in its photos (silhouette, every line and opening, colors, metal, proportions) and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
+    "The PIECE jewelry is the hero: copy it from its photos, never redesign it. Keep the same parts and how they attach and hang from the ear (for example a stud front with a separate drop behind the lobe stays that way; never simplify it into a generic dangle), the same silhouette, every line and opening, colors, metal and proportions and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
     ...blueprints,
     "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
-    noModel ? "" : "Unless the Shot says the jewelry is held or placed somewhere: earrings are worn on her ears (both ears if visible), hanging from the earlobe at true size, never floating. When the Shot says a hand holds the earrings, the hand holds that exact pair, at true size.",
+    noModel ? "" : "Unless the Shot says the jewelry is held or placed somewhere: earrings are worn on her ears (both ears if visible), hanging from the earlobe at true size, never floating. When the Shot says a hand holds the earrings, the hand holds that exact pair, at true size. When the Shot shows her AND a hand holding earrings (a reveal), she ALSO wears the same earrings on her ears: frame her close enough (head and shoulders or closer), hair tucked behind her ears, so the earrings on her ears are clearly visible and in focus, as well as the pair in the hand.",
     `Each PIECE keeps its own type (${types.data.join(", ")}): never turn it into a different kind of jewelry (an earring never becomes a ring or pendant).`,
     noModel || types.data.some((t) => t === "ring" || t === "bracelet")
       ? ""

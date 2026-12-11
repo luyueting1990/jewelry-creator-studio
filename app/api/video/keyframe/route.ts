@@ -52,8 +52,10 @@ export async function POST(request: Request) {
     if (i === 0) photos.forEach((f, k) => !f.name.includes("-clean") && wornParts.push(ps[k]));
     const kind = mismatched.has(i) ? "mismatched earring pair" : type;
     parts.push({ text: `PIECE ${i + 1} (${kind}). The real product: copy it exactly, including HOW it sits on the body as the worn photos show (ignore the person in them):` }, ...ps);
-    const d = await describePiece(kind, ps).catch(() => "");
-    if (d) blueprints.push(`PIECE ${i + 1} exact design: ${d}`);
+    // The brand's confirmed description wins; otherwise the AI reads the photos.
+    const confirmed = String(form.get(`description${i}`) ?? "").trim().slice(0, 900);
+    const d = confirmed || (await describePiece(kind, ps).catch(() => ""));
+    if (d) blueprints.push(`PIECE ${i + 1} exact design${confirmed ? " (confirmed by the brand, follow it to the letter)" : ""}: ${d}`);
   }
   const anchor = files(form, "anchor")[0];
   const startFrameFile = files(form, "start")[0];

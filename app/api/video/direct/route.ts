@@ -75,7 +75,8 @@ export async function POST(request: Request) {
       elementUrls.push({ frontal: toUrl(parts[0]), refs: parts.slice(1).map(toUrl) });
       elementTypes.push(type);
     }
-    const d = await describePiece(mismatched.has(i) ? "mismatched earring pair" : type, parts).catch(() => "");
+    const confirmed = String(form.get(`description${i}`) ?? "").trim().slice(0, 900);
+    const d = confirmed || (await describePiece(mismatched.has(i) ? "mismatched earring pair" : type, parts).catch(() => ""));
     if (d) blueprints.push(`PIECE ${i + 1} exact design (follow to the letter in every frame): ${d}`);
     if (!photos.length) return Response.json({ error: "Add photos for each piece." }, { status: 400 });
     await add(

@@ -4,7 +4,18 @@ import { JEWELRY, MEMBER_MAX_PIECES, maxPiecesFor, type JewelryType, type Plan }
 import { useState } from "react";
 import { PhotoPicker } from "./PhotoPicker";
 
-export type PieceDraft = { id: number; type: JewelryType; photos: File[]; lengthMm: string; widthMm: string; title?: string; fromLink?: boolean; mismatched?: boolean };
+export type PieceDraft = {
+  id: number;
+  type: JewelryType;
+  photos: File[];
+  lengthMm: string;
+  widthMm: string;
+  title?: string;
+  fromLink?: boolean;
+  mismatched?: boolean;
+  /** How the AI understands the piece, confirmed or fixed by the user; every shot follows it. */
+  description?: string;
+};
 
 const TYPES = Object.keys(JEWELRY) as JewelryType[];
 const CHIP: Record<JewelryType, string> = {
@@ -324,7 +335,7 @@ export function PiecesEditor({
                 hint="Remove any that don't show the piece, and add your own close-up with + if you have one. Keep at least one close-up of the piece alone: in worn photos it's tiny and the AI guesses the details."
                 max={Math.max(4, p.photos.length)}
                 files={p.photos}
-                onChange={(photos) => update(p.id, { photos })}
+                onChange={(photos) => update(p.id, { photos, description: undefined })}
               />
             )
           ) : (
@@ -333,7 +344,7 @@ export function PiecesEditor({
               hint={`1–4 photos. Best results: first a sharp close-up of the piece alone on a plain background, filling most of the photo, so the AI copies every detail. Then, if you have it, one worn on the ${JEWELRY[p.type].body} for the size.`}
               max={4}
               files={p.photos}
-              onChange={(photos) => update(p.id, { photos })}
+              onChange={(photos) => update(p.id, { photos, description: undefined })}
             />
           )}
           {p.photos.length > 0 && !p.photos[0].name.includes("-clean") && (
@@ -355,6 +366,7 @@ export function PiecesEditor({
               </span>
             </label>
           )}
+          {p.photos.length > 0 && <PieceCheck piece={p} onChange={(description) => update(p.id, { description })} />}
           {p.type === "earring" && (
             <fieldset>
               <legend className="text-sm font-medium">
@@ -403,6 +415,49 @@ export function PiecesEditor({
       {pieces.length > 3 && (
         <p className="text-xs text-stone-500">With many pieces, 1–2 clear photos each works best (up to 12 photos in total).</p>
       )}
+    </div>
+  );
+}
+
+/** Step 1 of understanding: the AI says what it sees in the photos (parts, how it's worn); the user confirms or fixes it. */
+function PieceCheck({ piece, onChange }: { piece: PieceDraft; onChange: (description: string | undefined) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function check() {
+    setBusy(true);
+    setError("");
+    try {
+      const form = new FormData();
+      piece.photos.slice(0, 4).forEach((f) => form.append("photos", f));
+      form.set("type", piece.type);
+      if (piece.mismatched) form.set("mismatched", "1");
+      const res = await fetch("/api/product/describe", { method: "POST", body: form });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      onChange(json.description);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't read the photos.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+      <p className="text-sm font-medium">How the AI sees this {piece.type}</p>
+      <p className="mt-0.5 text-xs text-stone-500">Free. Check it before making anything: every photo and video follows this. Fix anything wrong, especially how it&apos;s worn.</p>
+      {piece.description !== undefined ? (
+        <textarea
+          value={piece.description}
+          onChange={(e) => onChange(e.target.value)}
+          rows={4}
+          maxLength={900}
+          className="mt-2 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-stone-900"
+        />
+      ) : null}
+      <button type="button" onClick={check} disabled={busy} className="mt-2 rounded-full border border-stone-300 bg-white px-4 py-1.5 text-xs font-medium disabled:opacity-50">
+        {busy ? "Looking at your photos…" : piece.description !== undefined ? "Read the photos again" : "✨ Check how the AI sees it (free)"}
+      </button>
+      {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
     </div>
   );
 }

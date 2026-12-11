@@ -130,6 +130,7 @@ export function Studio() {
   function shotForm(): FormData {
     const form = new FormData();
     pieces.forEach((p, i) => p.photos.slice(0, 4).forEach((f) => form.append(`product${i}`, f)));
+    pieces.forEach((p, i) => p.description?.trim() && form.set(`description${i}`, p.description.trim()));
     form.set("types", JSON.stringify(pieces.map((p) => p.type)));
     form.set("mismatched", JSON.stringify(pieces.flatMap((p, i) => (p.mismatched ? [i] : []))));
     if (modelMode === "photos") model.forEach((f) => form.append("model", f));
@@ -151,7 +152,8 @@ export function Studio() {
   /** Video mode: jewelry, model and outfit photos for a video made with no photo shoot first. */
   function videoForm(): FormData {
     const form = new FormData();
-    pieces.forEach((p, i) => p.photos.slice(0, 2).forEach((f) => form.append(`product${i}`, f)));
+    pieces.forEach((p, i) => p.photos.slice(0, 4).forEach((f) => form.append(`product${i}`, f)));
+    pieces.forEach((p, i) => p.description?.trim() && form.set(`description${i}`, p.description.trim()));
     form.set("types", JSON.stringify(pieces.map((p) => p.type)));
     form.set("mismatched", JSON.stringify(pieces.flatMap((p, i) => (p.mismatched ? [i] : []))));
     if (modelMode === "photos") model.slice(0, 2).forEach((f) => form.append("model", f));

@@ -135,7 +135,10 @@ No text, logos or watermarks.`;
   // An exact written blueprint of each piece keeps the image model from redesigning it.
   const photoParts = await Promise.all(pieces.map((p) => Promise.all(p.photos.map(fileToPart))));
   const blueprints = await Promise.all(
-    pieces.map((p, i) => describePiece(p.mismatched ? "mismatched earring pair" : p.type, photoParts[i]).catch(() => "")),
+    pieces.map((p, i) => {
+      const confirmed = String(form.get(`description${i}`) ?? "").trim().slice(0, 900);
+      return confirmed ? Promise.resolve(confirmed) : describePiece(p.mismatched ? "mismatched earring pair" : p.type, photoParts[i]).catch(() => "");
+    }),
   );
   const blueprintText = blueprints
     .map((d, i) => (d ? `PIECE ${i + 1} exact description (follow it to the letter): ${d}` : ""))

@@ -63,7 +63,7 @@ Step 2: rewrite those same beats for a jewelry brand, keeping the timing, order,
 Write TWO plans for an 8-second Reel (cap at 10 seconds), each one line per shot with real start and end seconds:
 - "shotForShot": the Reel's beats as they are, at most 6 lines.
 - "hook": a short version for selling the ${one}, 3 or 4 lines: keep the Reel's opening trick and its first reveal, then one moment where she moves so the ${one} swings or catches the light, and end on a close-up of the ${one}${noModel ? "" : " on her"}.
-When a hand appears without the person it belongs to, write "An off-camera hand" (it is not the model's). Each action is one short sentence under 110 characters. Start an action with "Hard cut:" when the shot begins with a hard cut.
+Say whose hand it is whenever a hand appears. Each action is one short sentence under 110 characters. Start an action with "Hard cut:" when the shot begins with a hard cut.
 Return JSON {"shotForShot": [{"start": 0, "end": 1.5, "action": "A hand holds the ${one} up to the camera."}], "hook": [ ...same shape ]}.`,
         },
       ],

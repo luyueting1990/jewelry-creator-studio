@@ -198,7 +198,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reelMode]);
 
-  // Generate video: stills for the new plan first, then each is filmed and cut, with no extra click.
+  // Generate video: stills for the new plan first; filming (the costly part) waits for the user's OK on them.
   useEffect(() => {
     if (generate === "stills" && plan?.exact) {
       setGenerate("film");
@@ -207,8 +207,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       });
     } else if (generate === "film" && stills && stills.every((s) => !s.busy)) {
       setGenerate("");
-      if (stills.every((s) => s.image)) void animate();
-      else setError("Some stills failed. Press Redo on them, then Bring it to life.");
+      if (!stills.every((s) => s.image)) setError("Some stills failed. Press Redo on them before filming.");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generate, plan, stills]);
@@ -515,7 +514,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         <div className="mt-5 rounded-2xl border border-black/10 bg-stone-50 p-4">
           <p className="text-xs uppercase tracking-wide text-stone-500">Video prompt from your Reel</p>
           <p className="mt-1 text-xs text-stone-600">
-            One line per shot: timing, then what happens. Pick a plan, fix anything you like. The video is made from your edited version.
+            One line per shot: timing, then what happens. Pick a plan, fix anything you like. Generate makes the stills first; you check them before anything is filmed.
           </p>
           {reelOptions.length > 1 && (
             <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Prompt plan">
@@ -658,7 +657,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                       : !stills
                       ? "Step 1: the AI makes a start and an end picture for each shot with your real jewelry. Check them, redo any you don't like (free), then bring them to life: each shot moves from its start to its end, so faces stay the same."
                       : reelMode
-                        ? "Stills from your prompt. To change one, edit its line in the prompt, press Generate video again, or press Redo on a still."
+                        ? "Check the stills against your jewelry before filming: filming is the costly part. Redo any still that's off (edit its line in the prompt first if needed), then film."
                         : "Edit a shot's text above and press Redo to change that still. When all look right, bring them to life."}
                   </p>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -674,7 +673,12 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                           disabled={Boolean(cutting) || stills.some((s) => s.busy || !s.image)}
                           className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-50"
                         >
-                          {cutting || (stills.some((s) => s.clip) ? "🎬 Bring it to life again (only redone shots are re-filmed)" : "🎬 Bring it to life (included)")}
+                          {cutting ||
+                            (stills.some((s) => s.clip)
+                              ? "🎬 Bring it to life again (only redone shots are re-filmed)"
+                              : reelMode
+                                ? "✅ Looks right, film it"
+                                : "🎬 Bring it to life (included)")}
                         </button>
                         <button type="button" onClick={makeStills} disabled={Boolean(cutting) || stills.some((s) => s.busy)} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
                           Redo all stills

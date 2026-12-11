@@ -330,16 +330,19 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     const n = plan.shots.length;
     setStills(Array.from({ length: n }, () => ({ image: null, blob: null, warning: "", busy: true })));
     try {
-      // The first still sets the model, outfit and light; the others copy it.
-      const first = await requestStill(0, null, pass);
+      // The first still sets the model, outfit and light; the others copy it. It must be a shot that shows her:
+      // a hand-only opening has no face, hair or outfit for the rest to copy.
+      const handOnly = (j: number) => /off-camera hand|not in frame|no person|only (a|the) hand/i.test(plan.shots[j]?.prompt ?? "");
+      const a = Math.max(0, plan.shots.findIndex((_, j) => !handOnly(j)));
+      const first = await requestStill(a, null, pass);
       setPass(first.pass);
-      keep(1, first.still);
+      keep(a + 1, first.still);
       window.dispatchEvent(new Event("jcs-credits-changed"));
-      setStills((all) => all && all.map((s, j) => (j === 0 ? { ...first.still, busy: true } : s)));
+      setStills((all) => all && all.map((s, j) => (j === a ? { ...first.still, busy: true } : s)));
       await Promise.all([
-        withEnd(0, first.still, first.pass).then((done) => setStills((all) => all && all.map((s, j) => (j === 0 ? done : s)))),
-        ...plan.shots.slice(1).map(async (_, k) => {
-          const i = k + 1;
+        withEnd(a, first.still, first.pass).then((done) => setStills((all) => all && all.map((s, j) => (j === a ? done : s)))),
+        ...plan.shots.map(async (_, i) => {
+          if (i === a) return;
           try {
             const r = await requestStill(i, first.still.blob, first.pass);
             keep(i + 1, r.still);

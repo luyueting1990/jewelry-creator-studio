@@ -184,7 +184,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   useEffect(() => {
     if (generate === "stills" && plan?.exact) {
       setGenerate("film");
-      void makeStills();
+      void makeStills().then((ok) => {
+        if (!ok) setGenerate(""); // e.g. not signed in: free the Generate button again
+      });
     } else if (generate === "film" && stills && stills.every((s) => !s.busy)) {
       setGenerate("");
       if (stills.every((s) => s.image)) void animate();
@@ -303,8 +305,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     }
   }
 
-  async function makeStills() {
-    if (!plan) return;
+  /** Makes every shot's start and end stills; false if it couldn't start (for example, not signed in). */
+  async function makeStills(): Promise<boolean> {
+    if (!plan) return false;
     setError("");
     const n = plan.shots.length;
     setStills(Array.from({ length: n }, () => ({ image: null, blob: null, warning: "", busy: true })));
@@ -328,9 +331,11 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
           }
         }),
       ]);
+      return true;
     } catch (e) {
       setStills(null);
       setError(e instanceof Error ? e.message : "Couldn't make the stills.");
+      return false;
     }
   }
 
@@ -625,7 +630,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                     </div>
                   )}
                   <p className="mt-3 text-xs text-stone-600">
-                    {!stills
+                    {!stills && reelMode
+                      ? "Making a start and an end picture for each line of your prompt, then filming them."
+                      : !stills
                       ? "Step 1: the AI makes a start and an end picture for each shot with your real jewelry. Check them, redo any you don't like (free), then bring them to life: each shot moves from its start to its end, so faces stay the same."
                       : reelMode
                         ? "Stills from your prompt. To change one, edit its line in the prompt, press Generate video again, or press Redo on a still."
@@ -633,7 +640,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                   </p>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {!stills ? (
-                      <button type="button" onClick={makeStills} className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white">
+                      reelMode ? null : <button type="button" onClick={makeStills} className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white">
                         🖼️ Make the stills (1 shoot)
                       </button>
                     ) : (

@@ -145,7 +145,40 @@ export async function searchGrounded(prompt: string): Promise<{ text: string; so
 export const ASPECT_RATIOS = ["4:5", "1:1", "9:16"] as const;
 export type AspectRatio = (typeof ASPECT_RATIOS)[number];
 
+/**
+ * Pictures: Google directly (IMAGE_PROVIDER=gemini), fal (IMAGE_PROVIDER=fal), or by default Google with fal as
+ * the fallback when Google's balance or cap stops it, so the app keeps working on the fal balance.
+ */
 export async function generateImage(parts: Part[], aspectRatio: AspectRatio = "4:5"): Promise<string> {
+  const provider = process.env.IMAGE_PROVIDER ?? "auto";
+  if (provider === "fal") return falFromParts(parts, aspectRatio);
+  try {
+    return await geminiImage(parts, aspectRatio);
+  } catch (err) {
+    const paused = err instanceof Error && /paused|busy|quota|billing|credits|cap|GEMINI_API_KEY/i.test(err.message);
+    if (provider === "auto" && paused && process.env.FAL_KEY) {
+      console.warn("generateImage: Google paused, using fal:", err instanceof Error ? err.message : err);
+      return falFromParts(parts, aspectRatio);
+    }
+    throw err;
+  }
+}
+
+/** fal takes one prompt plus a list of images: each image's place in the text becomes "(image N)". */
+async function falFromParts(parts: Part[], aspectRatio: AspectRatio): Promise<string> {
+  const { falImage } = await import("./fal");
+  const urls: string[] = [];
+  const text = parts
+    .map((p) => {
+      if ("text" in p) return p.text;
+      urls.push(`data:${p.inline_data.mime_type};base64,${p.inline_data.data}`);
+      return `(image ${urls.length})`;
+    })
+    .join("\n");
+  return falImage(text, urls, aspectRatio);
+}
+
+async function geminiImage(parts: Part[], aspectRatio: AspectRatio): Promise<string> {
   const json = await call(IMAGE_MODEL, parts, { responseModalities: ["IMAGE"], imageConfig: { aspectRatio } }, false);
   const img = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
   if (!img) throw new Error(`No image returned (${json.candidates?.[0]?.finishReason ?? "unknown reason"})`);

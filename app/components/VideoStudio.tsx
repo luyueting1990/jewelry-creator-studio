@@ -92,6 +92,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   // Reel flow: read the uploaded Reel → editable prompt → the video is made from the user's edited version.
   const reelMode = Boolean(directForm && reference && reference.type.startsWith("video/"));
   const [reelPrompt, setReelPrompt] = useState("");
+  // The Reel's prompt options (shot for shot, short hook); edits are kept per option while switching.
+  const [reelOptions, setReelOptions] = useState<{ id: string; label: string; hint: string; prompt: string }[]>([]);
+  const [reelChoice, setReelChoice] = useState("");
   const [reading, setReading] = useState(false);
   const [generate, setGenerate] = useState<"" | "stills" | "film">("");
   const timers = useRef<number[]>([]);
@@ -139,7 +142,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       const res = await fetch("/api/video/read-reel", { method: "POST", body: form });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
-      setReelPrompt(json.prompt);
+      const options = (json.options ?? []) as { id: string; label: string; hint: string; prompt: string }[];
+      setReelOptions(options);
+      setReelChoice(options[0]?.id ?? "");
+      setReelPrompt(options[0]?.prompt ?? "");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't read the Reel.");
     } finally {
@@ -481,11 +487,38 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         <div className="mt-5 rounded-2xl border border-black/10 bg-stone-50 p-4">
           <p className="text-xs uppercase tracking-wide text-stone-500">Video prompt from your Reel</p>
           <p className="mt-1 text-xs text-stone-600">
-            One line per shot: timing, then what happens. Fix anything that doesn&apos;t match your Reel. The video is made from your edited version.
+            One line per shot: timing, then what happens. Pick a plan, fix anything you like. The video is made from your edited version.
           </p>
+          {reelOptions.length > 1 && (
+            <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Prompt plan">
+              {reelOptions.map((o, i) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={reelChoice === o.id}
+                  onClick={() => {
+                    setReelChoice(o.id);
+                    setReelPrompt(o.prompt);
+                  }}
+                  disabled={reading || Boolean(cutting) || generate !== ""}
+                  className={`rounded-xl border px-3 py-2 text-left text-xs disabled:opacity-50 ${reelChoice === o.id ? "border-black bg-black text-white" : "border-stone-300 bg-white"}`}
+                >
+                  <span className="block font-medium">
+                    {i + 1}. {o.label}
+                  </span>
+                  <span className={reelChoice === o.id ? "text-white/70" : "text-stone-500"}>{o.hint}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <textarea
             value={reading && !reelPrompt ? "Watching your Reel… (about 20 seconds)" : reelPrompt}
-            onChange={(e) => setReelPrompt(e.target.value)}
+            onChange={(e) => {
+              const text = e.target.value;
+              setReelPrompt(text);
+              setReelOptions((all) => all.map((o) => (o.id === reelChoice ? { ...o, prompt: text } : o)));
+            }}
             disabled={reading || Boolean(cutting) || generate !== ""}
             rows={Math.max(4, reelPrompt.split("\n").length + 1)}
             spellCheck={false}

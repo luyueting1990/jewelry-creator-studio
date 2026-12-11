@@ -161,3 +161,28 @@ export async function submitReferenceVideo(opts: {
   });
   return json.request_id as string;
 }
+
+/** Nano Banana 2 on fal: the same Google picture model, paid from the fal balance instead of Google's. */
+export const FAL_IMAGE_MODEL = process.env.FAL_IMAGE_MODEL ?? "fal-ai/nano-banana-2/edit";
+
+/**
+ * Makes one image on fal from the prompt and reference images (data URLs), waiting for the result.
+ * Returns it as a data URL, like the Gemini path, so callers don't care which service made it.
+ */
+export async function falImage(prompt: string, imageUrls: string[], aspectRatio: string): Promise<string> {
+  const key = process.env.FAL_KEY;
+  if (!key) throw new Error("FAL_KEY is not set");
+  const res = await fetch(`https://fal.run/${FAL_IMAGE_MODEL}`, {
+    method: "POST",
+    headers: { Authorization: `Key ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt, image_urls: imageUrls, aspect_ratio: aspectRatio, num_images: 1, output_format: "png", resolution: "1K" }),
+  });
+  const json = (await res.json().catch(() => ({}))) as { images?: { url?: string }[]; detail?: unknown };
+  if (!res.ok) throw new Error(`fal image error ${res.status}: ${typeof json.detail === "string" ? json.detail : JSON.stringify(json.detail ?? "")}`.slice(0, 300));
+  const url = json.images?.[0]?.url;
+  if (!url) throw new Error("fal returned no image");
+  if (url.startsWith("data:")) return url;
+  const img = await fetch(url);
+  const type = img.headers.get("content-type") ?? "image/png";
+  return `data:${type};base64,${Buffer.from(await img.arrayBuffer()).toString("base64")}`;
+}

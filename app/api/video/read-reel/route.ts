@@ -7,18 +7,29 @@ export const maxDuration = 120;
 
 const MAX_BYTES = 4_500_000; // Vercel request limit; the browser shrinks bigger videos first
 
-const Lines = z.object({
-  lines: z
-    .array(z.object({ start: z.coerce.number().min(0), end: z.coerce.number().positive(), action: z.string().min(2) }))
-    .min(1),
-});
+const Line = z.object({ start: z.coerce.number().min(0), end: z.coerce.number().positive(), action: z.string().min(2) });
+const Plans = z.object({ shotForShot: z.array(Line).min(1), hook: z.array(Line).min(1) });
+
+/** Turns lines into the editable prompt text: one "0–1.5s: action" line per shot. */
+function toPrompt(lines: z.infer<typeof Line>[]): string {
+  return lines
+    .slice(0, 6)
+    .filter((l) => l.end > l.start && l.start < 10)
+    .map((l) => `${t(l.start)}–${t(Math.min(l.end, 10))}s: ${l.action.trim().slice(0, 160)}`)
+    .join("\n");
+}
+
+const OPTION_LABELS = {
+  shotForShot: { id: "shotForShot", label: "Shot for shot", hint: "Every beat of the Reel, in order" },
+  hook: { id: "hook", label: "Short hook", hint: "The opening trick, the reveal, a move, a close-up" },
+} as const;
 
 /** "1.5" stays "1.5", "3.0" becomes "3". */
 const t = (n: number) => String(Math.round(n * 10) / 10);
 
 /**
- * POST (form: reference video, types, noModel, modelDescription) → { prompt }:
- * the uploaded Reel read beat by beat into an editable video prompt, one line per shot ("0–1.5s: action").
+ * POST (form: reference video, types, noModel, modelDescription) → { options: [{ id, label, hint, prompt }] }:
+ * the uploaded Reel read into prompt options the user picks from and edits, one line per shot ("0–1.5s: action").
  * Nothing is generated or charged here; the user edits the prompt and the video is made from their version.
  */
 export async function POST(request: Request) {
@@ -37,10 +48,8 @@ export async function POST(request: Request) {
   const one = types.length === 1 ? types[0] : "jewelry";
 
   if (!hasGeminiKey()) {
-    return Response.json({
-      prompt: `0–1.5s: A hand holds the ${one} up to the camera.\n1.5–3s: Hard cut: the model appears wearing the ${one}.\n3–5s: She flips her hair and the ${one} swings.\n5–8s: Ends on a close-up of the ${one}.`,
-      demo: true,
-    });
+    const hook = `0–1.5s: A hand holds the ${one} up to the camera.\n1.5–3s: Hard cut: the model appears wearing the ${one}.\n3–5s: She flips her hair and the ${one} swings.\n5–8s: Ends on a close-up of the ${one}.`;
+    return Response.json({ options: [{ ...OPTION_LABELS.hook, prompt: hook }], demo: true });
   }
 
   try {
@@ -51,20 +60,22 @@ export async function POST(request: Request) {
           text: `Watch this whole Reel carefully, frame by frame, with its real timestamps.
 Step 1 (for yourself): note exactly what is on screen in each beat and when each cut lands: what is in frame, what a hand does, who appears, what they do (turn, flip hair, walk), the camera move, and how the video ENDS (for example a close-up). Describe only what you actually see. Do not assume a format, do not add beats that are not there, do not merge or skip beats.
 Step 2: rewrite those same beats for a jewelry brand, keeping the timing, order, cuts and camera exactly. The item the Reel features becomes the brand's ${pieces}; call it "the ${one}" and never describe how it looks. ${noModel ? "There is no person: keep hands only if the Reel has them." : `The person in the Reel becomes the brand's model${model ? ` (${model})` : ""}; she wears the ${one} whenever she is on screen.`}
-One line per beat, at most 6 lines, covering the Reel's real length (cap it at 10 seconds). Each action is one short sentence under 110 characters. Start an action with "Hard cut:" when the beat begins with a hard cut.
-Return JSON {"lines": [{"start": 0, "end": 1.5, "action": "A hand holds the ${one} up to the camera."}]}.`,
+Write TWO plans for an 8-second Reel (cap at 10 seconds), each one line per shot with real start and end seconds:
+- "shotForShot": the Reel's beats as they are, at most 6 lines.
+- "hook": a short version for selling the ${one}, 3 or 4 lines: keep the Reel's opening trick and its first reveal, then one moment where she moves so the ${one} swings or catches the light, and end on a close-up of the ${one}${noModel ? "" : " on her"}.
+Each action is one short sentence under 110 characters. Start an action with "Hard cut:" when the shot begins with a hard cut.
+Return JSON {"shotForShot": [{"start": 0, "end": 1.5, "action": "A hand holds the ${one} up to the camera."}], "hook": [ ...same shape ]}.`,
         },
       ],
       { model: VIDEO_MODEL, temperature: 0.1 },
     );
-    const { lines } = Lines.parse(raw);
-    const prompt = lines
-      .slice(0, 6)
-      .filter((l) => l.end > l.start && l.start < 10)
-      .map((l) => `${t(l.start)}–${t(Math.min(l.end, 10))}s: ${l.action.trim().slice(0, 160)}`)
-      .join("\n");
-    if (!prompt) throw new Error("No shots found in the Reel.");
-    return Response.json({ prompt });
+    const plans = Plans.parse(raw);
+    const options = [
+      { ...OPTION_LABELS.shotForShot, prompt: toPrompt(plans.shotForShot) },
+      { ...OPTION_LABELS.hook, prompt: toPrompt(plans.hook) },
+    ].filter((o) => o.prompt);
+    if (!options.length) throw new Error("No shots found in the Reel.");
+    return Response.json({ options });
   } catch (err) {
     return Response.json({ error: `Couldn't read the Reel: ${err instanceof Error ? err.message : "unknown error"}` }, { status: 502 });
   }

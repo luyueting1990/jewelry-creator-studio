@@ -1,0 +1,72 @@
+import { checkLimit } from "@/lib/limits";
+import { JewelryTypeSchema, listPieces } from "@/lib/brief";
+import { VIDEO_MODEL, fileToPart, generateJson, hasGeminiKey } from "@/lib/gemini";
+import { z } from "zod";
+
+export const maxDuration = 120;
+
+const MAX_BYTES = 20 * 1024 * 1024;
+
+const Lines = z.object({
+  lines: z
+    .array(z.object({ start: z.coerce.number().min(0), end: z.coerce.number().positive(), action: z.string().min(2) }))
+    .min(1),
+});
+
+/** "1.5" stays "1.5", "3.0" becomes "3". */
+const t = (n: number) => String(Math.round(n * 10) / 10);
+
+/**
+ * POST (form: reference video, types, noModel, modelDescription) → { prompt }:
+ * the uploaded Reel read beat by beat into an editable video prompt, one line per shot ("0–1.5s: action").
+ * Nothing is generated or charged here; the user edits the prompt and the video is made from their version.
+ */
+export async function POST(request: Request) {
+  const limited = checkLimit(request, "brief");
+  if (limited) return limited;
+  const form = await request.formData();
+  const reference = form.get("reference");
+  if (!(reference instanceof File) || !reference.type.startsWith("video/")) {
+    return Response.json({ error: "Upload the Reel as a video file first." }, { status: 400 });
+  }
+  if (reference.size > MAX_BYTES) return Response.json({ error: "The Reel must be 20 MB or smaller." }, { status: 413 });
+  const types = z.array(JewelryTypeSchema).min(1).max(10).catch(["earring"]).parse(JSON.parse(String(form.get("types") ?? "[]")));
+  const noModel = form.get("noModel") === "1";
+  const model = String(form.get("modelDescription") ?? "").trim().slice(0, 500);
+  const pieces = listPieces(types.map((type) => ({ type })));
+  const one = types.length === 1 ? types[0] : "jewelry";
+
+  if (!hasGeminiKey()) {
+    return Response.json({
+      prompt: `0–1.5s: A hand holds the ${one} up to the camera.\n1.5–3s: Hard cut: the model appears wearing the ${one}.\n3–5s: She flips her hair and the ${one} swings.\n5–8s: Ends on a close-up of the ${one}.`,
+      demo: true,
+    });
+  }
+
+  try {
+    const raw = await generateJson(
+      [
+        await fileToPart(reference),
+        {
+          text: `Watch this whole Reel carefully, frame by frame, with its real timestamps.
+Step 1 (for yourself): note exactly what is on screen in each beat and when each cut lands: what is in frame, what a hand does, who appears, what they do (turn, flip hair, walk), the camera move, and how the video ENDS (for example a close-up). Describe only what you actually see. Do not assume a format, do not add beats that are not there, do not merge or skip beats.
+Step 2: rewrite those same beats for a jewelry brand, keeping the timing, order, cuts and camera exactly. The item the Reel features becomes the brand's ${pieces}; call it "the ${one}" and never describe how it looks. ${noModel ? "There is no person: keep hands only if the Reel has them." : `The person in the Reel becomes the brand's model${model ? ` (${model})` : ""}; she wears the ${one} whenever she is on screen.`}
+One line per beat, at most 6 lines, covering the Reel's real length (cap it at 10 seconds). Each action is one short sentence under 110 characters. Start an action with "Hard cut:" when the beat begins with a hard cut.
+Return JSON {"lines": [{"start": 0, "end": 1.5, "action": "A hand holds the ${one} up to the camera."}]}.`,
+        },
+      ],
+      { model: VIDEO_MODEL, temperature: 0.1 },
+    );
+    const { lines } = Lines.parse(raw);
+    const prompt = lines
+      .slice(0, 6)
+      .filter((l) => l.end > l.start && l.start < 10)
+      .map((l) => `${t(l.start)}–${t(Math.min(l.end, 10))}s: ${l.action.trim().slice(0, 160)}`)
+      .join("\n");
+    if (!prompt) throw new Error("No shots found in the Reel.");
+    return Response.json({ prompt });
+  } catch (err) {
+    return Response.json({ error: `Couldn't read the Reel: ${err instanceof Error ? err.message : "unknown error"}` }, { status: 502 });
+  }
+}
+

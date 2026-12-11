@@ -1,9 +1,9 @@
 import { readReferenceLink } from "@/lib/product-link";
 import { checkLimit } from "@/lib/limits";
 import { BriefSchema, JEWELRY, PiecesSchema, maxPiecesFor, bodiesFor, listPieces, piecesScale, type Brief, type Piece } from "@/lib/brief";
-import { VIDEO_MODEL, fileToPart, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
+import { fileToPart, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
 
-export const maxDuration = 120;
+export const maxDuration = 60;
 
 const MAX_REFERENCE_BYTES = 20 * 1024 * 1024; // Gemini inline limit per request
 
@@ -114,32 +114,15 @@ export async function POST(request: Request) {
   }
 
   try {
-    // A reference VIDEO is also watched beat by beat and turned into a storyline for this jewelry,
-    // so the plan copies its format (the brief alone only captures the look).
-    const isVideo = hasFile && reference.type.startsWith("video/");
-    const planFromVideo = isVideo
-      ? generateJson(
-          [
-            await fileToPart(reference),
-            {
-              text: `Watch this whole Reel closely, frame by frame. First work out its FORMAT: the repeating trick or transition (what happens in each beat, what the camera and any hand in frame do, what changes between beats: location, outfit, item), how many beats, how long each lasts and how the cuts land.
-Then write a storyline that recreates exactly that format for ONE brand's own jewelry: ${listPieces(pieces)}. It is always THE SAME piece(s) from the brand's photos: never invent other jewelry, never change its color, material or design; call it "the earrings" (or the piece's type), never describe what it looks like. ${noModel ? "No person appears." : "One and the same model in every shot."} Keep the same trick, order, pacing and transitions, and put the brand's piece wherever the Reel uses its items (for example: if a hand holds out an item and then a person appears with it, the hand holds out the piece, then she appears wearing it while the hand in frame still holds the piece). Whatever changes between beats in the Reel (location, outfit) changes here too. Use 4 to 6 shots for an 8-second Reel, written as "Shot 1 (0-1.3s): ..." with each shot under 120 characters: who and what is in frame, where, the camera.
-Return JSON {"format": "one short sentence naming the trick", "storyline": "the shot list, at most 850 characters"}.`,
-            },
-          ],
-          { model: VIDEO_MODEL, temperature: 0.2 },
-        ).catch(() => null)
-      : Promise.resolve(null);
-    const [raw, planned] = await Promise.all([generateJson(parts), planFromVideo]);
-    const p = planned as { format?: string; storyline?: string } | null;
-    const referencePlan = p?.storyline ? `${p.format ? `${p.format} ` : ""}${p.storyline}`.slice(0, 1000) : undefined;
+    // A reference video's shots are read separately (/api/video/read-reel) into a prompt the user edits.
+    const raw = await generateJson(parts);
     // Only a reference with real motion (a video) can be copied shot for shot; a cover image only sets the look.
     const sawVideo = (hasFile && reference.type.startsWith("video/")) || linkVideo;
     const brief = { ...BriefSchema.parse(raw), reference: sawVideo };
     if (link && !hasFile && !linkVideo && !linkNote) {
       linkNote = "That link only shared its cover image, so the app copies the look but not the moves. To copy the Reel shot for shot, save it to your phone and upload the video.";
     }
-    return Response.json({ brief, scale, demo: false, note: linkNote || undefined, referencePlan });
+    return Response.json({ brief, scale, demo: false, note: linkNote || undefined });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     return Response.json({ error: `Couldn't read the reference: ${message}` }, { status: 502 });

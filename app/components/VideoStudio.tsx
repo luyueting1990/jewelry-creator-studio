@@ -10,6 +10,7 @@ import { INCLUDED_REGENERATIONS } from "./ShotCard";
 import { ChipRow } from "./ChipRow";
 import { useOwner } from "./useOwner";
 import { ANGLES, MOTIONS, MOVES } from "@/lib/motion";
+import { parseReelPrompt } from "@/lib/reel-prompt";
 
 type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string; concept?: string };
 
@@ -29,6 +30,8 @@ type Props = {
   types: JewelryType[];
   noModel: boolean;
   modelDescription?: string;
+  /** The uploaded reference Reel (video mode): read into an editable prompt the video is made from. */
+  reference?: File | null;
 };
 
 type Still = {
@@ -59,11 +62,11 @@ async function toJpeg(dataUrl: string): Promise<{ url: string; blob: Blob }> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-type Plan = { concept: string; shots: { prompt: string; seconds: number }[] };
+type Plan = { concept: string; shots: { prompt: string; seconds: number }[]; /** Shots timed by the user's own prompt: cut to exactly these lengths. */ exact?: boolean };
 
 const IDEAS = ["Slower push-in", "More sparkle on the jewelry", "Warmer golden light", "Model turns her head slowly"];
 
-export function VideoStudio({ shot, directForm, brief, storyline, trendName, musicMode, musicFile, pass: paidPass, types, noModel, modelDescription }: Props) {
+export function VideoStudio({ shot, directForm, brief, storyline, trendName, musicMode, musicFile, pass: paidPass, types, noModel, modelDescription, reference }: Props) {
   const [versions, setVersions] = useState<Version[]>([]);
   const [view, setView] = useState(0);
   const [making, setMaking] = useState(false);
@@ -86,6 +89,11 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const [stills, setStills] = useState<Still[] | null>(null);
   const [cutting, setCutting] = useState("");
   const [saved, setSaved] = useState("");
+  // Reel flow: read the uploaded Reel → editable prompt → the video is made from the user's edited version.
+  const reelMode = Boolean(directForm && reference && reference.type.startsWith("video/"));
+  const [reelPrompt, setReelPrompt] = useState("");
+  const [reading, setReading] = useState(false);
+  const [generate, setGenerate] = useState<"" | "stills" | "film">("");
   const timers = useRef<number[]>([]);
 
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
@@ -116,6 +124,68 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     const l = LOOKS.find((x) => x.id === look && x.prompt);
     return l ? { ...brief, lighting: l.prompt, background: l.label } : brief;
   }
+
+  /** Free step: reads the uploaded Reel into a prompt, one line per shot, that the user can edit. */
+  async function readReel() {
+    if (!reference) return;
+    setReading(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.set("reference", reference);
+      form.set("types", JSON.stringify(types));
+      form.set("noModel", noModel ? "1" : "");
+      if (modelDescription) form.set("modelDescription", modelDescription);
+      const res = await fetch("/api/video/read-reel", { method: "POST", body: form });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      setReelPrompt(json.prompt);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't read the Reel.");
+    } finally {
+      setReading(false);
+    }
+  }
+
+  /** Re-read: start over from the Reel, dropping the edited prompt and anything made from it. */
+  function rereadReel() {
+    setPlan(null);
+    setStills(null);
+    setGenerate("");
+    void readReel();
+  }
+
+  /** The user confirmed their prompt: make the video from exactly these lines. */
+  function generateFromPrompt() {
+    const shots = parseReelPrompt(reelPrompt);
+    if (!shots.length) {
+      setError('Write one line per shot with its timing, like "0–1.5s: a hand holds the earring up to the camera".');
+      return;
+    }
+    setError("");
+    setStills(null);
+    setPlan({ concept: "Made from your Reel prompt", shots: shots.map(({ prompt, seconds }) => ({ prompt, seconds })), exact: true });
+    setGenerate("stills");
+  }
+
+  useEffect(() => {
+    if (reelMode && !reelPrompt && !reading) void readReel();
+    // Read once when the video studio opens with a Reel; "Re-read Reel" reads again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reelMode]);
+
+  // Generate video: stills for the new plan first, then each is filmed and cut, with no extra click.
+  useEffect(() => {
+    if (generate === "stills" && plan?.exact) {
+      setGenerate("film");
+      void makeStills();
+    } else if (generate === "film" && stills && stills.every((s) => !s.busy)) {
+      setGenerate("");
+      if (stills.every((s) => s.image)) void animate();
+      else setError("Some stills failed. Press Redo on them, then Bring it to life.");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [generate, plan, stills]);
 
   /** Free step: the AI writes the mini movie's idea and shots, which the user can edit before filming. */
   async function makePlan() {
@@ -303,7 +373,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       );
       setCutting("Cutting the shots together…");
       const total = plan.shots.reduce((n, x) => n + x.seconds, 0) || seconds;
-      const lens = plan.shots.map((x) => Math.min(5, Math.max(1, (x.seconds * seconds) / total)));
+      const lens = plan.shots.map((x) => Math.min(5, Math.max(0.5, plan.exact ? x.seconds : (x.seconds * seconds) / total)));
       const blob = await cutClips(urls, lens, (p) => setCutting(`Cutting the shots together… ${Math.round(p * 100)}%`));
       const movieUrl = URL.createObjectURL(blob);
       void saveReel(blob, stills);
@@ -407,7 +477,37 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       </details>
       
 
-      {usesPlan && (
+      {reelMode && (
+        <div className="mt-5 rounded-2xl border border-black/10 bg-stone-50 p-4">
+          <p className="text-xs uppercase tracking-wide text-stone-500">Video prompt from your Reel</p>
+          <p className="mt-1 text-xs text-stone-600">
+            One line per shot: timing, then what happens. Fix anything that doesn&apos;t match your Reel. The video is made from your edited version.
+          </p>
+          <textarea
+            value={reading && !reelPrompt ? "Watching your Reel… (about 20 seconds)" : reelPrompt}
+            onChange={(e) => setReelPrompt(e.target.value)}
+            disabled={reading || Boolean(cutting) || generate !== ""}
+            rows={Math.max(4, reelPrompt.split("\n").length + 1)}
+            spellCheck={false}
+            className="mt-2 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 font-mono text-sm leading-relaxed outline-none focus:border-black disabled:text-stone-500"
+          />
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={generateFromPrompt}
+              disabled={reading || !reelPrompt.trim() || Boolean(cutting) || generate !== "" || Boolean(stills?.some((s) => s.busy))}
+              className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-50"
+            >
+              {generate !== "" || stills?.some((s) => s.busy) ? "Making the stills…" : cutting ? cutting : "🎬 Generate video (1 shoot)"}
+            </button>
+            <button type="button" onClick={rereadReel} disabled={reading || Boolean(cutting) || generate !== ""} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
+              {reading ? "Reading…" : "Re-read Reel"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {usesPlan && (!reelMode || plan) && (
         <div className="mt-5 rounded-2xl border border-black/10 bg-stone-50 p-4">
           {!plan ? (
             <>
@@ -432,6 +532,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
             </>
           ) : (
             <>
+              {!reelMode && (<>
               <p className="text-xs uppercase tracking-wide text-stone-500">Your mini movie</p>
               <input
                 value={plan.concept}
@@ -453,6 +554,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                   </li>
                 ))}
               </ol>
+              </>)}
               {imageFirst ? (
                 <div className="mt-4">
                   {stills && (
@@ -492,7 +594,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                   <p className="mt-3 text-xs text-stone-600">
                     {!stills
                       ? "Step 1: the AI makes a start and an end picture for each shot with your real jewelry. Check them, redo any you don't like (free), then bring them to life: each shot moves from its start to its end, so faces stay the same."
-                      : "Edit a shot's text above and press Redo to change that still. When all look right, bring them to life."}
+                      : reelMode
+                        ? "Stills from your prompt. To change one, edit its line in the prompt, press Generate video again, or press Redo on a still."
+                        : "Edit a shot's text above and press Redo to change that still. When all look right, bring them to life."}
                   </p>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {!stills ? (
@@ -514,9 +618,11 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                         </button>
                       </>
                     )}
-                    <button type="button" onClick={() => { setStills(null); makePlan(); }} disabled={planning || Boolean(cutting)} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
-                      {planning ? "Thinking…" : "New idea"}
-                    </button>
+                    {!reelMode && (
+                      <button type="button" onClick={() => { setStills(null); makePlan(); }} disabled={planning || Boolean(cutting)} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
+                        {planning ? "Thinking…" : "New idea"}
+                      </button>
+                    )}
                   </div>
                 </div>
               ) : (

@@ -313,8 +313,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
 
   /** Makes the end frame for shot i from its approved start, then stores both. */
   async function withEnd(i: number, start: Still, currentPass: string): Promise<Still> {
-    // Reel-prompt films skip end frames to halve the cost of stills; each shot animates from its start alone.
-    if (!start.blob || reelMode) return { ...start, busy: false };
+    if (!start.blob) return start;
     try {
       const r = await requestStill(i, null, currentPass, start.blob);
       return r.still.image && r.still.blob ? { ...start, end: { image: r.still.image, blob: r.still.blob } } : start;

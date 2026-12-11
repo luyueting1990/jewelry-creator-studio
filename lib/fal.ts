@@ -163,7 +163,7 @@ export async function submitReferenceVideo(opts: {
 }
 
 /** Nano Banana Pro on fal: Google's strongest picture model, paid from the fal balance instead of Google's. */
-export const FAL_IMAGE_MODEL = process.env.FAL_IMAGE_MODEL ?? "fal-ai/nano-banana-2/edit"; // about half the price of Pro; set FAL_IMAGE_MODEL=fal-ai/nano-banana-pro/edit for the strongest copying
+export const FAL_IMAGE_MODEL = process.env.FAL_IMAGE_MODEL ?? "fal-ai/nano-banana-pro/edit"; // Pro: best at copying real products
 
 /**
  * Makes one image on fal from the prompt and reference images (data URLs), waiting for the result.

@@ -12,13 +12,6 @@ function files(form: FormData, key: string): File[] {
   return form.getAll(key).filter((f): f is File => f instanceof File && f.size > 0 && f.type.startsWith("image/"));
 }
 
-const WORN: Record<string, string> = {
-  earring: "hanging from her earlobe",
-  ring: "on her finger",
-  bracelet: "on her wrist",
-  necklace: "around her neck",
-};
-
 /**
  * Image-first mini movie, step 1: the opening still of one shot (Nano Banana), checked against the real jewelry.
  * The first still of a set costs 1 shoot and returns a pass; the other stills, redos and animating are free with it.
@@ -52,11 +45,11 @@ export async function POST(request: Request) {
     const all = files(form, `product${i}`);
     if (!all.length) return Response.json({ error: "Add photos for each piece." }, { status: 400 });
     // The clean close-up first: it shows only the jewelry, sharp.
-    const photos = [...all.filter((f) => f.name.includes("-clean")), ...all.filter((f) => !f.name.includes("-clean"))].slice(0, 2);
+    const photos = [...all.filter((f) => f.name.includes("-clean")), ...all.filter((f) => !f.name.includes("-clean"))].slice(0, 4);
     const ps = await Promise.all(photos.map(fileToPart));
     productParts.push(...ps);
     const kind = mismatched.has(i) ? "mismatched earring pair" : type;
-    parts.push({ text: `PIECE ${i + 1} (${kind}, worn ${WORN[type] ?? ""}). The real product: copy it exactly, ignore any person in these photos:` }, ...ps);
+    parts.push({ text: `PIECE ${i + 1} (${kind}). The real product: copy it exactly, including HOW it sits on the body as the worn photos show (ignore the person in them):` }, ...ps);
     const d = await describePiece(kind, ps).catch(() => "");
     if (d) blueprints.push(`PIECE ${i + 1} exact design: ${d}`);
   }
@@ -76,15 +69,16 @@ export async function POST(request: Request) {
       ? `The CLOSING frame of one shot in a vertical 9:16 jewelry fashion film${concept ? ` ("${concept}")` : ""}, about two seconds after the START FRAME: the action in the Shot has happened and the camera has continued its move. A real, photorealistic photo, tack-sharp. If she turns toward the camera in this shot, her face is clearly visible here.`
       : `The opening frame of one shot in a vertical 9:16 jewelry fashion film${concept ? ` ("${concept}")` : ""}. A real, photorealistic photo, shot on a high-end cinema camera, tack-sharp.`,
     `SHOT (the most important instruction; it may be written casually by the user, so read its intent, and it overrides every default below: who is in frame, whether a person appears at all, where the jewelry is (worn, held in a hand, lying somewhere), time of day and light): ${shot}`,
+    "\"A hand\" in the Shot, with no person named, means someone else's hand: the off-camera person's hand reaching in from the edge of the frame (first-person view). The model is NOT in that frame and never holds it herself, unless the Shot says she does.",
     "Follow the Shot's shot size, lens, angle and action exactly; a wide shot shows her full body or at least from the knees up, a macro fills the frame with the jewelry.",
     noModel
       ? `No person: ${wearing} styled in the scene${scene ? `. Setting: ${scene}` : ""}.`
-      : `Unless the Shot says no person is in frame (for example only a hand), a model wearing ${wearing}.${!model.length && modelDescription ? ` The model is an AI-generated person: ${modelDescription}. Match this description exactly (hair color, skin, face, outfit), even if an earlier still shows no person.` : ""}`,
+      : `Unless the Shot says no person is in frame or only names a hand, a model wearing ${wearing}.${!model.length && modelDescription ? ` The model is an AI-generated person: ${modelDescription}. Match this description exactly (hair color, skin, face, outfit), even if an earlier still shows no person.` : ""}`,
     `Look (unless the Shot says otherwise, e.g. daytime instead of night): ${look}. Mood: ${b.mood}.`,
-    "The PIECE jewelry is the hero: copy it from its photos, never redesign it. Keep the same parts and how they attach and hang from the ear (for example a stud front with a separate drop behind the lobe stays that way; never simplify it into a generic dangle), the same silhouette, every line and opening, colors, metal and proportions and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
+    "The PIECE jewelry is the hero: copy it from its photos, never redesign it. Keep the same parts and exactly how they sit on the ear, as in the worn product photos (for example a front piece on the lobe with a post through the piercing and a part hanging from behind the lobe stays exactly that way; never turn it into a hook earring or a dangle hanging under the front piece), the same silhouette, every line and opening, colors, metal and proportions and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
     ...blueprints,
     "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
-    noModel ? "" : "Unless the Shot says the jewelry is held or placed somewhere: earrings are worn on her ears (both ears if visible), hanging from the earlobe at true size, never floating. When the Shot says a hand holds the earrings, the hand holds that exact pair, at true size. When the Shot shows her AND a hand holding earrings (a reveal), she ALSO wears the same earrings on her ears: frame her close enough (head and shoulders or closer), hair tucked behind her ears, so the earrings on her ears are clearly visible and in focus, as well as the pair in the hand.",
+    noModel ? "" : "Unless the Shot says the jewelry is held or placed somewhere: earrings are worn on her ears (both ears if visible), placed exactly as in the worn product photos, at true size, never floating. When the Shot says a hand holds the earrings, the hand holds that exact pair, at true size. When the Shot shows her AND a hand holding earrings (a reveal), she ALSO wears the same earrings on her ears: frame her close enough (head and shoulders or closer), hair tucked behind her ears, so the earrings on her ears are clearly visible and in focus, as well as the pair in the hand.",
     `Each PIECE keeps its own type (${types.data.join(", ")}): never turn it into a different kind of jewelry (an earring never becomes a ring or pendant).`,
     noModel || types.data.some((t) => t === "ring" || t === "bracelet")
       ? ""

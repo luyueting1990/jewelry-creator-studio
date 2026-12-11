@@ -90,7 +90,7 @@ export async function describePiece(type: string, photos: Part[]): Promise<strin
     [
       ...photos,
       {
-        text: `These photos show one ${type} (some may show it worn). Describe ONLY the ${type}, so an artist who cannot see the photos could reproduce it exactly. Cover: overall silhouette and what it depicts; every element in order from the top (how it attaches) to the bottom; material and color; finish (shiny, matte, hammered); thickness of wire or parts; size relative to the ear, finger, wrist or neck; asymmetry; anything it is NOT (for example: no stones, no chain). Plain sentences, at most 90 words. No praise, no people.`,
+        text: `These photos show one ${type} (some may show it worn). Describe ONLY the ${type}, so an artist who cannot see the photos could reproduce it exactly. Cover: overall silhouette and what it depicts; HOW IT IS WORN, read from the worn photos (for an earring: what sits on the front of the earlobe, what goes through the piercing, what hangs from the back or below the lobe, and whether it hangs from a hook or loop or is a front-and-back design threaded through the ear); every element in order from the top to the bottom; material and color; finish (shiny, matte, hammered); thickness of wire or parts; size relative to the ear, finger, wrist or neck; asymmetry; anything it is NOT (for example: no stones, no chain). Plain sentences, at most 110 words. No praise, no people.`,
       },
     ],
     { temperature: 0.2 },

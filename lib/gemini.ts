@@ -67,7 +67,7 @@ async function call(model: string, parts: Part[], generationConfig: object, text
 
 /** Asks the text model for JSON and returns the parsed object (validate it with Zod afterwards). */
 /** A stronger model for watching videos closely; falls back to the text model if it isn't available. */
-export const VIDEO_MODEL = process.env.GEMINI_VIDEO_MODEL ?? "gemini-3.5-flash";
+export const VIDEO_MODEL = process.env.GEMINI_VIDEO_MODEL ?? "gemini-3.8-flash"; // newest Flash: best video reading on the free tier
 
 export async function generateJson(parts: Part[], opts: { model?: string; temperature?: number } = {}): Promise<unknown> {
   const config = { responseMimeType: "application/json", temperature: opts.temperature ?? 0.4 };

@@ -9,7 +9,7 @@ export const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL ?? "gemini-3.5-flash-lit
 export const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL ?? "gemini-3.1-flash-image";
 
 export function hasGeminiKey(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY);
+  return Boolean(process.env.GEMINI_API_KEY || process.env.GEMINI_FREE_API_KEY);
 }
 
 export type Part =
@@ -25,18 +25,44 @@ type GeminiResponse = {
   error?: { message: string };
 };
 
-async function call(model: string, parts: Part[], generationConfig: object): Promise<GeminiResponse> {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error("GEMINI_API_KEY is not set");
+/**
+ * Keys to try, in order. Text work (reading Reels, briefs, plans, checks) goes first through the optional
+ * free-tier key (GEMINI_FREE_API_KEY, from a project with no billing), so it costs nothing; if that key is
+ * rate-limited or the model isn't on the free tier, the paid key takes over. Images always use the paid key.
+ */
+function keysFor(text: boolean): string[] {
+  const paid = process.env.GEMINI_API_KEY;
+  const free = process.env.GEMINI_FREE_API_KEY;
+  const keys = text && free ? [free, paid] : [paid];
+  return keys.filter((k): k is string => Boolean(k));
+}
+
+async function callWith(key: string, model: string, body: object): Promise<GeminiResponse> {
   const res = await fetch(`${API}/${model}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig }),
+    body: JSON.stringify(body),
   });
   const json = (await res.json()) as GeminiResponse;
   if (!res.ok) throw new Error(friendlyGeminiError(json.error?.message ?? `Gemini error ${res.status}`));
   if (json.promptFeedback?.blockReason) throw new Error(`Blocked: ${json.promptFeedback.blockReason}`);
   return json;
+}
+
+async function call(model: string, parts: Part[], generationConfig: object, text = true, extra: object = {}): Promise<GeminiResponse> {
+  const keys = keysFor(text);
+  if (!keys.length) throw new Error("GEMINI_API_KEY is not set");
+  const body = { contents: [{ role: "user", parts }], generationConfig, ...extra };
+  let last: unknown;
+  for (const key of keys) {
+    try {
+      return await callWith(key, model, body);
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith("Blocked:")) throw err;
+      last = err;
+    }
+  }
+  throw last;
 }
 
 /** Asks the text model for JSON and returns the parsed object (validate it with Zod afterwards). */
@@ -103,18 +129,10 @@ export function friendlyGeminiError(message: string): string {
 
 /** Asks the text model a question it answers with Google Search, returning plain text and source links. */
 export async function searchGrounded(prompt: string): Promise<{ text: string; sources: { title: string; url: string }[] }> {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error("GEMINI_API_KEY is not set");
-  const res = await fetch(`${API}/${TEXT_MODEL}:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.6 } }),
-  });
   type Grounded = GeminiResponse & {
     candidates?: { groundingMetadata?: { groundingChunks?: { web?: { uri?: string; title?: string } }[] } }[];
   };
-  const json = (await res.json()) as Grounded;
-  if (!res.ok) throw new Error(friendlyGeminiError(json.error?.message ?? `Gemini error ${res.status}`));
+  const json = (await call(TEXT_MODEL, [{ text: prompt }], { temperature: 0.6 }, true, { tools: [{ google_search: {} }] })) as Grounded;
   const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
   const sources = (json.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [])
     .map((c) => ({ title: c.web?.title ?? "", url: c.web?.uri ?? "" }))
@@ -128,7 +146,7 @@ export const ASPECT_RATIOS = ["4:5", "1:1", "9:16"] as const;
 export type AspectRatio = (typeof ASPECT_RATIOS)[number];
 
 export async function generateImage(parts: Part[], aspectRatio: AspectRatio = "4:5"): Promise<string> {
-  const json = await call(IMAGE_MODEL, parts, { responseModalities: ["IMAGE"], imageConfig: { aspectRatio } });
+  const json = await call(IMAGE_MODEL, parts, { responseModalities: ["IMAGE"], imageConfig: { aspectRatio } }, false);
   const img = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
   if (!img) throw new Error(`No image returned (${json.candidates?.[0]?.finishReason ?? "unknown reason"})`);
   return `data:${img.mimeType};base64,${img.data}`;

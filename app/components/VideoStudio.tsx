@@ -514,7 +514,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         <div className="mt-5 rounded-2xl border border-black/10 bg-stone-50 p-4">
           <p className="text-xs uppercase tracking-wide text-stone-500">Video prompt from your Reel</p>
           <p className="mt-1 text-xs text-stone-600">
-            One line per shot: timing, then what happens. Pick a plan, fix anything you like. Generate makes the stills first; you check them before anything is filmed.
+            One line per shot: timing, then what happens. Pick a plan, fix anything you like. Step 1 of 2: confirm the prompt. Step 2: check the stills before anything is filmed.
           </p>
           {reelOptions.length > 1 && (
             <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Prompt plan">
@@ -558,7 +558,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
               disabled={reading || !reelPrompt.trim() || Boolean(cutting) || generate !== "" || Boolean(stills?.some((s) => s.busy))}
               className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-50"
             >
-              {generate !== "" || stills?.some((s) => s.busy) ? "Making the stills…" : cutting ? cutting : "🎬 Generate video (1 shoot)"}
+              {generate !== "" || stills?.some((s) => s.busy) ? "Making the stills…" : cutting ? cutting : "✅ Confirm prompt, make the stills (1 shoot)"}
             </button>
             <button type="button" onClick={rereadReel} disabled={reading || Boolean(cutting) || generate !== ""} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
               {reading ? "Reading…" : "Re-read Reel"}

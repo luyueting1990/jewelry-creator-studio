@@ -5,7 +5,7 @@ import { z } from "zod";
 
 export const maxDuration = 120;
 
-const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_BYTES = 4_500_000; // Vercel request limit; the browser shrinks bigger videos first
 
 const Lines = z.object({
   lines: z
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   if (!(reference instanceof File) || !reference.type.startsWith("video/")) {
     return Response.json({ error: "Upload the Reel as a video file first." }, { status: 400 });
   }
-  if (reference.size > MAX_BYTES) return Response.json({ error: "The Reel must be 20 MB or smaller." }, { status: 413 });
+  if (reference.size > MAX_BYTES) return Response.json({ error: "The Reel is too big to upload. Remove it and add it again so the app can shrink it." }, { status: 413 });
   const types = z.array(JewelryTypeSchema).min(1).max(10).catch(["earring"]).parse(JSON.parse(String(form.get("types") ?? "[]")));
   const noModel = form.get("noModel") === "1";
   const model = String(form.get("modelDescription") ?? "").trim().slice(0, 500);

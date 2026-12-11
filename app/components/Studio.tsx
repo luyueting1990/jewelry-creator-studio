@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Brief } from "@/lib/brief";
 import { PhotoPicker } from "./PhotoPicker";
+import { shrinkVideo } from "@/lib/shrink-video";
 import { ChipRow } from "./ChipRow";
 import { ANGLES } from "@/lib/motion";
 import { ShotCard, type Check, type Shot } from "./ShotCard";
@@ -35,6 +36,7 @@ export function Studio() {
   const [modelDescription, setModelDescription] = useState("");
   const [sceneDescription, setSceneDescription] = useState("");
   const [refFiles, setRefFiles] = useState<File[]>([]);
+  const [shrinking, setShrinking] = useState("");
   const [refLink, setRefLink] = useState("");
   const [outfit, setOutfit] = useState<File[]>([]);
   const [trendName, setTrendName] = useState(() => {
@@ -357,12 +359,25 @@ export function Studio() {
         </label>
         <PhotoPicker
           label="Or upload a screenshot or video"
-          hint="One image, or a video up to 30 seconds and 20 MB. Uploads read best: social apps often block link previews."
+          hint="One image, or a video up to 30 seconds (any size: big videos are shrunk for you). Uploads read best: social apps often block link previews."
           max={1}
           accept="image/*,video/*"
           files={refFiles}
-          onChange={setRefFiles}
+          onChange={async (files) => {
+            setRefFiles(files);
+            const f = files[0];
+            if (!f || !f.type.startsWith("video/")) return;
+            try {
+              const small = await shrinkVideo(f, (p) => setShrinking(`Shrinking your video so it uploads… ${Math.round(p * 100)}%`));
+              setRefFiles((now) => (now[0] === f ? [small] : now));
+              setShrinking("");
+            } catch (e) {
+              setRefFiles([]);
+              setShrinking(e instanceof Error ? e.message : "Couldn't shrink the video.");
+            }
+          }}
         />
+        {shrinking && <p className="-mt-2 text-xs text-stone-600">{shrinking}</p>}
         <PhotoPicker
           label="Outfit, optional: clothes or shoes"
           hint={

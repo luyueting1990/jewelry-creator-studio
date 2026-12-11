@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { shrinkVideo } from "@/lib/shrink-video";
 import { exampleLinks, trendToStoryline, type Trend } from "@/lib/trends";
 
 const LIB_KEY = "npb-trend-library";
@@ -77,12 +78,14 @@ export default function TrendsPage() {
     try {
       let body: { path?: string; link?: string } = { link: link.trim() || undefined };
       if (file) {
-        if (file.size > 19_000_000) throw new Error("Keep the video under 19 MB.");
         const supabase = supabaseBrowser();
         const { data } = (await supabase?.auth.getUser()) ?? { data: { user: null } };
         if (!supabase || !data.user) throw new Error("Sign in to save trends.");
-        const path = `${data.user.id}/trends/${Date.now()}-${file.name.replace(/[^\w.-]/g, "_")}`;
-        const up = await supabase.storage.from("shoots").upload(path, file, { contentType: file.type });
+        // Big videos are shrunk here first, so any Reel can be added.
+        const small = await shrinkVideo(file, (p) => setNote(`Shrinking your video so it uploads… ${Math.round(p * 100)}%`));
+        setNote("");
+        const path = `${data.user.id}/trends/${Date.now()}-${small.name.replace(/[^\w.-]/g, "_")}`;
+        const up = await supabase.storage.from("shoots").upload(path, small, { contentType: small.type });
         if (up.error) throw new Error(up.error.message);
         body = { path };
       }

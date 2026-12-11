@@ -5,7 +5,7 @@ import { fileToPart, generateJson, hasGeminiKey, type Part } from "@/lib/gemini"
 
 export const maxDuration = 60;
 
-const MAX_REFERENCE_BYTES = 20 * 1024 * 1024; // Gemini inline limit per request
+const MAX_REFERENCE_BYTES = 4_500_000; // Vercel request limit; the browser shrinks bigger videos first
 
 const DEMO_BRIEF: Brief = {
   lighting: "Soft window light from the left, late afternoon, gentle shadows",
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
   const hasFile = reference instanceof File && reference.size > 0;
   const noReference = !hasFile && !link && !storyline;
   if (hasFile && reference.size > MAX_REFERENCE_BYTES) {
-    return Response.json({ error: "The reference file must be 20 MB or smaller." }, { status: 413 });
+    return Response.json({ error: "That file is too big to upload. Remove it and add it again so the app can shrink it." }, { status: 413 });
   }
 
   const noModel = form.get("noModel") === "1";

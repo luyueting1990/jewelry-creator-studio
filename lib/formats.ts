@@ -4,17 +4,8 @@
  */
 export type Format = { id: string; label: string; hint: string; prompt: string; types?: string[]; own?: boolean };
 
-export const BUILT_IN_FORMATS: Format[] = [
-  {
-    id: "hand-reveal",
-    label: "Hand reveal",
-    hint: "A hand pinches the piece, cut, she's suddenly wearing it",
-    types: ["earring"],
-    prompt: `0–1.5s: An off-camera hand holds up one {piece} close to the camera, pinched by its bottom tip so it hangs upright as when worn, on an empty street; nobody else in frame. Same framing as shot 2, before she appears.
-1.5–3.5s: Hard cut: the model is suddenly there, wearing that one {piece}; the off-camera hand is exactly as in shot 1, still pinching the bottom tip of the {piece} she is wearing. Only one {piece} in the frame.
-3.5–8s: The hand lets go, the {piece} swings, and it ends on a close-up of the {piece} on her, her hair tucked back.`,
-  },
-];
+/** Formats that ship with the app. None yet: each brand saves its own. */
+export const BUILT_IN_FORMATS: Format[] = [];
 
 const KEY = "nwb-formats";
 

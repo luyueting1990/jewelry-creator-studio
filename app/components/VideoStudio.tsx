@@ -98,6 +98,24 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const [reading, setReading] = useState(false);
   const [generate, setGenerate] = useState<"" | "stills" | "film">("");
   const timers = useRef<number[]>([]);
+  // The shoot in My shoots that this film's stills, clips and Reel are saved into as each is made,
+  // so a closed or sleeping tab never loses work that was already paid for.
+  const shootRef = useRef<Promise<string | null> | null>(null);
+  function currentShoot(): Promise<string | null> {
+    if (!shootRef.current) {
+      shootRef.current = createShoot({ jewelryType: types[0] ?? "earring", pieceCount: types.length, brief, scale: "reel" }).catch(() => null);
+    }
+    return shootRef.current;
+  }
+  /** Saves one still or clip into the current shoot, quietly (signed-out users simply skip it). */
+  function keep(slot: number, item: { blob?: Blob | null; url?: string }, revision?: string) {
+    void (async () => {
+      const id = await currentShoot();
+      if (!id) return;
+      const blob = item.blob ?? (item.url ? await fetch(item.url).then((r) => r.blob()) : null);
+      if (blob) await saveShot(id, { blob, slot, version: 1, revision });
+    })().catch((e) => console.warn("Couldn't save to My shoots:", e));
+  }
 
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   useEffect(() => () => {
@@ -284,10 +302,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   /** Saves the Reel and its stills to My shoots (signed-in users; quietly skipped otherwise). */
   async function saveReel(blob: Blob, list: Still[]) {
     try {
-      const id = await createShoot({ jewelryType: types[0] ?? "earring", pieceCount: types.length, brief, scale: "reel" });
+      void list; // the stills were already saved as they were made
+      const id = await currentShoot();
       if (!id) return;
-      await saveShot(id, { blob, slot: 0, version: 1, revision: plan?.concept.slice(0, 200) });
-      await Promise.all(list.flatMap((s, i) => (s.image ? [saveShot(id, { url: s.image, slot: i + 1, version: 1 })] : [])));
+      await saveShot(id, { blob, slot: 0, version: 2, revision: plan?.concept.slice(0, 200) });
       setSaved("Saved to My shoots.");
     } catch (e) {
       setSaved(`Not saved to My shoots: ${e instanceof Error ? e.message : "unknown error"}`);
@@ -308,6 +326,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   /** Makes every shot's start and end stills; false if it couldn't start (for example, not signed in). */
   async function makeStills(): Promise<boolean> {
     if (!plan) return false;
+    shootRef.current = null; // a fresh set of stills is a new shoot
     setError("");
     const n = plan.shots.length;
     setStills(Array.from({ length: n }, () => ({ image: null, blob: null, warning: "", busy: true })));
@@ -315,6 +334,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       // The first still sets the model, outfit and light; the others copy it.
       const first = await requestStill(0, null, pass);
       setPass(first.pass);
+      keep(1, first.still);
       window.dispatchEvent(new Event("jcs-credits-changed"));
       setStills((all) => all && all.map((s, j) => (j === 0 ? { ...first.still, busy: true } : s)));
       await Promise.all([
@@ -323,6 +343,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
           const i = k + 1;
           try {
             const r = await requestStill(i, first.still.blob, first.pass);
+            keep(i + 1, r.still);
             setStills((all) => all && all.map((s, j) => (j === i ? { ...r.still, busy: true } : s)));
             const done = await withEnd(i, r.still, first.pass);
             setStills((all) => all && all.map((s, j) => (j === i ? done : s)));
@@ -346,6 +367,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     try {
       const r = await requestStill(i, anchor, pass);
       setPass(r.pass);
+      keep(i + 1, r.still);
       setStills((all) => all && all.map((s, j) => (j === i ? { ...r.still, busy: true } : s)));
       const done = await withEnd(i, r.still, r.pass);
       setStills((all) => all && all.map((s, j) => (j === i ? done : s)));
@@ -375,6 +397,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
             await sleep(5000);
             const st = await fetch(`/api/video/${encodeURIComponent(json.id)}`).then((r) => r.json());
             if (st.status === "done" && st.url) {
+              keep(20 + i, { url: st.url }, `Shot ${i + 1} clip`);
               setStills((all) => all && all.map((x, j) => (j === i ? { ...x, clip: st.url } : x)));
               return st.url as string;
             }

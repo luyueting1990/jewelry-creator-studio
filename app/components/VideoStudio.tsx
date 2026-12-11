@@ -11,6 +11,7 @@ import { ChipRow } from "./ChipRow";
 import { useOwner } from "./useOwner";
 import { ANGLES, MOTIONS, MOVES } from "@/lib/motion";
 import { parseReelPrompt } from "@/lib/reel-prompt";
+import { deleteOwnFormat, formatsFor, readOwnFormats, saveOwnFormat, type Format } from "@/lib/formats";
 
 type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string; concept?: string };
 
@@ -90,7 +91,14 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const [cutting, setCutting] = useState("");
   const [saved, setSaved] = useState("");
   // Reel flow: read the uploaded Reel → editable prompt → the video is made from the user's edited version.
-  const reelMode = Boolean(directForm && reference && reference.type.startsWith("video/"));
+  const hasReel = Boolean(directForm && reference && reference.type.startsWith("video/"));
+  // Saved formats can also be used without a Reel: picking one opens the same prompt panel.
+  const [formatOpen, setFormatOpen] = useState(false);
+  const reelMode = hasReel || (Boolean(directForm) && formatOpen);
+  const [ownFormats, setOwnFormats] = useState<Format[]>([]);
+  useEffect(() => setOwnFormats(readOwnFormats()), []);
+  const formats = formatsFor(types, ownFormats);
+  const [formatName, setFormatName] = useState<string | null>(null);
   const [reelPrompt, setReelPrompt] = useState("");
   // The Reel's prompt options (shot for shot, short hook); edits are kept per option while switching.
   const [reelOptions, setReelOptions] = useState<{ id: string; label: string; hint: string; prompt: string }[]>([]);
@@ -193,10 +201,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   }
 
   useEffect(() => {
-    if (reelMode && !reelPrompt && !reading) void readReel();
+    if (hasReel && !reelPrompt && !reading) void readReel();
     // Read once when the video studio opens with a Reel; "Re-read Reel" reads again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reelMode]);
+  }, [hasReel]);
 
   // Generate video: stills for the new plan first; filming (the costly part) waits for the user's OK on them.
   useEffect(() => {
@@ -535,13 +543,13 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
 
       {reelMode && (
         <div className="mt-5 rounded-2xl border border-black/10 bg-stone-50 p-4">
-          <p className="text-xs uppercase tracking-wide text-stone-500">Video prompt from your Reel</p>
+          <p className="text-xs uppercase tracking-wide text-stone-500">{hasReel ? "Video prompt from your Reel" : "Video prompt"}</p>
           <p className="mt-1 text-xs text-stone-600">
             One line per shot: timing, then what happens. Pick a plan, fix anything you like. Step 1 of 2: confirm the prompt. Step 2: check the stills before anything is filmed.
           </p>
-          {reelOptions.length > 1 && (
+          {reelOptions.length + formats.length > 1 && (
             <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Prompt plan">
-              {reelOptions.map((o, i) => (
+              {[...reelOptions, ...formats.filter((f) => !reelOptions.some((o) => o.id === f.id))].map((o, i) => (
                 <button
                   key={o.id}
                   type="button"
@@ -550,6 +558,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                   onClick={() => {
                     setReelChoice(o.id);
                     setReelPrompt(o.prompt);
+                    if (!reelOptions.some((x) => x.id === o.id)) setReelOptions((all) => [...all, o]);
                   }}
                   disabled={reading || Boolean(cutting) || generate !== ""}
                   className={`rounded-xl border px-3 py-2 text-left text-xs disabled:opacity-50 ${reelChoice === o.id ? "border-black bg-black text-white" : "border-stone-300 bg-white"}`}
@@ -558,6 +567,19 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                     {i + 1}. {o.label}
                   </span>
                   <span className={reelChoice === o.id ? "text-white/70" : "text-stone-500"}>{o.hint}</span>
+                  {(o as Format).own === true && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOwnFormats(deleteOwnFormat(o.id));
+                      }}
+                      className="ml-2 underline"
+                    >
+                      remove
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -583,10 +605,59 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
             >
               {generate !== "" || stills?.some((s) => s.busy) ? "Making the stills…" : cutting ? cutting : "✅ Confirm prompt, make the stills (1 shoot)"}
             </button>
-            <button type="button" onClick={rereadReel} disabled={reading || Boolean(cutting) || generate !== ""} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
-              {reading ? "Reading…" : "Re-read Reel"}
-            </button>
+            {hasReel && (
+              <button type="button" onClick={rereadReel} disabled={reading || Boolean(cutting) || generate !== ""} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
+                {reading ? "Reading…" : "Re-read Reel"}
+              </button>
+            )}
+            {formatName === null ? (
+              <button type="button" onClick={() => setFormatName("")} disabled={!reelPrompt.trim()} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
+                ⭐ Save as a format
+              </button>
+            ) : (
+              <span className="flex items-center gap-1">
+                <input
+                  value={formatName}
+                  onChange={(e) => setFormatName(e.target.value)}
+                  placeholder="Name, e.g. Hand reveal"
+                  maxLength={40}
+                  className="rounded-full border border-stone-300 px-3 py-1.5 text-xs outline-none focus:border-black"
+                />
+                <button
+                  type="button"
+                  disabled={!formatName.trim()}
+                  onClick={() => {
+                    setOwnFormats(saveOwnFormat(formatName.trim(), reelPrompt, types.length === 1 ? types[0] : ""));
+                    setFormatName(null);
+                  }}
+                  className="rounded-full bg-black px-3 py-1.5 text-xs text-white disabled:opacity-50"
+                >
+                  Save
+                </button>
+              </span>
+            )}
           </div>
+        </div>
+      )}
+
+      {!reelMode && directForm && formats.length > 0 && (
+        <div className="mt-5 flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-stone-500">Or use a saved format:</span>
+          {formats.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => {
+                setFormatOpen(true);
+                setReelOptions([f]);
+                setReelChoice(f.id);
+                setReelPrompt(f.prompt);
+              }}
+              className="rounded-full border border-stone-300 bg-white px-3 py-1.5"
+            >
+              ⭐ {f.label}
+            </button>
+          ))}
         </div>
       )}
 

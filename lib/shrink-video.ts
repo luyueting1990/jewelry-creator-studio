@@ -26,7 +26,7 @@ export async function shrinkVideo(file: File, onProgress?: (fraction: number) =>
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Couldn't shrink the video in this browser.");
     // Bitrate sized so the result stays well under the upload limit.
-    const bits = Math.min(1_500_000, Math.floor((MAX_UPLOAD_BYTES * 8 * 0.8) / seconds));
+    const bits = Math.min(1_000_000, Math.floor((MAX_UPLOAD_BYTES * 8 * 0.5) / seconds)); // encoders overshoot, so aim at half the limit
     const type = ["video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((t) => MediaRecorder.isTypeSupported(t));
     if (!type) throw new Error("Couldn't shrink the video in this browser.");
     const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: bits });

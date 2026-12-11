@@ -91,9 +91,12 @@ export async function checkJewelryMatch(
 
 /** Turns Google billing and quota errors into a message customers can see (details go to the logs). */
 export function friendlyGeminiError(message: string): string {
-  if (/prepayment credits|billing|quota|RESOURCE_EXHAUSTED|exhausted/i.test(message)) {
+  if (/prepayment credits|billing|quota|spend(ing)? cap|RESOURCE_EXHAUSTED|exhausted/i.test(message)) {
     console.error("Gemini billing/quota error:", message);
-    return "The AI is busy right now. Please try again in a little while.";
+    // Say which limit it is, so the owner knows what to fix (the cap, the prepaid balance, or just wait).
+    if (/spend(ing)? cap/i.test(message)) return "The AI is paused: the app's monthly Gemini spending cap was reached. Raise it in Google AI Studio (Spend tab).";
+    if (/prepayment|credits|billing/i.test(message)) return "The AI is paused: the app's Gemini prepaid balance has run out. Add credits in Google AI Studio (Billing).";
+    return "The AI is busy right now (too many requests). Please try again in a minute.";
   }
   return message;
 }

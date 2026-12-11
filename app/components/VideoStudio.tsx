@@ -281,7 +281,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   // Image-first mini movie (video mode with a plan): one approved still per shot, then each still is animated and cut together.
   const imageFirst = Boolean(directForm);
 
-  async function requestStill(i: number, anchor: Blob | null, currentPass: string, startOf?: Blob): Promise<{ still: Still; pass: string }> {
+  async function requestStill(i: number, anchor: Blob | null, currentPass: string, startOf?: Blob, same?: Blob): Promise<{ still: Still; pass: string }> {
     if (!directForm || !plan) throw new Error("Plan the mini movie first.");
     const form = directForm();
     form.set("brief", JSON.stringify(brief));
@@ -291,6 +291,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     if (currentPass) form.set("pass", currentPass);
     if (anchor) form.append("anchor", new File([anchor], "anchor.jpg", { type: "image/jpeg" }));
     if (startOf) form.append("start", new File([startOf], "start.jpg", { type: "image/jpeg" }));
+    if (same) form.append("same", new File([same], "same.jpg", { type: "image/jpeg" }));
     const res = await fetch("/api/video/keyframe", { method: "POST", body: form });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error);
@@ -339,17 +340,34 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       keep(a + 1, first.still);
       window.dispatchEvent(new Event("jcs-credits-changed"));
       setStills((all) => all && all.map((s, j) => (j === a ? { ...first.still, busy: true } : s)));
+      // Shots that say they are the same frame as another shot are drawn from that shot's still.
+      const sameAs = (j: number) => {
+        const m = /same (?:frame|framing) as (?:shot )?(\d)/i.exec(plan.shots[j]?.prompt ?? "");
+        if (m) return Number(m[1]) - 1;
+        // "Hard cut, same framing" with no number: the reveal pair, so the neighbouring shot.
+        if (/identical frame|same framing|same frame/i.test(plan.shots[j]?.prompt ?? "")) return j === a ? -1 : j < a ? a : j - 1;
+        return -1;
+      };
+      // One promise per shot, created up front so any shot can wait for the one it copies.
+      const done: ((b: Blob | null) => void)[] = [];
+      const made = plan.shots.map((_, j) => (j === a ? Promise.resolve(first.still.blob) : new Promise<Blob | null>((r) => (done[j] = r))));
       await Promise.all([
         withEnd(a, first.still, first.pass).then((done) => setStills((all) => all && all.map((s, j) => (j === a ? done : s)))),
         ...plan.shots.map(async (_, i) => {
           if (i === a) return;
+          const resolve = done[i];
           try {
-            const r = await requestStill(i, first.still.blob, first.pass);
+            const k = sameAs(i);
+            // Never wait on a shot that waits on this one.
+            const same = k >= 0 && k !== i && k < made.length && sameAs(k) !== i ? ((await made[k]) ?? undefined) : undefined;
+            const r = await requestStill(i, first.still.blob, first.pass, undefined, same);
+            resolve(r.still.blob);
             keep(i + 1, r.still);
             setStills((all) => all && all.map((s, j) => (j === i ? { ...r.still, busy: true } : s)));
             const done = await withEnd(i, r.still, first.pass);
             setStills((all) => all && all.map((s, j) => (j === i ? done : s)));
           } catch (e) {
+            resolve(null);
             setStills((all) => all && all.map((s, j) => (j === i ? { ...s, busy: false, error: e instanceof Error ? e.message : "Failed" } : s)));
           }
         }),

@@ -54,6 +54,10 @@ export async function POST(request: Request) {
     if (d) blueprints.push(`PIECE ${i + 1} exact design: ${d}`);
   }
   const anchor = files(form, "anchor")[0];
+  // A shot that is the same frame as another (a reveal: same hand, same earring, same spot, only the model added
+  // or removed) is drawn as an edit of that still, so everything else stays identical across the cut.
+  const same = files(form, "same")[0];
+  if (same) parts.push({ text: "SAME FRAME: this exact photo is the other side of a hard cut. Keep the camera, framing, background, light, any hand, how it holds the jewelry, and the jewelry itself exactly the same, pixel for pixel where possible. Change ONLY what the Shot says changes (for example: the model is now there, or not there yet):" }, await fileToPart(same));
   // End frame: the same shot a moment later, drawn from its approved start frame.
   const startFrame = files(form, "start")[0];
   if (startFrame) parts.push({ text: "START FRAME of this same shot (approved). Keep the same model, face, hair, makeup, outfit, jewelry, place, light and color grade:" }, await fileToPart(startFrame));

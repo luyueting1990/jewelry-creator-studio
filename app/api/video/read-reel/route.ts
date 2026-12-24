@@ -48,7 +48,8 @@ export async function POST(request: Request) {
   const one = types.length === 1 ? types[0] : "jewelry";
 
   if (!hasGeminiKey()) {
-    const hook = `0–1.5s: A hand holds the ${one} up to the camera.\n1.5–3s: Hard cut: the model appears wearing the ${one}.\n3–5s: She flips her hair and the ${one} swings.\n5–8s: Ends on a close-up of the ${one}.`;
+    // Demo only (no AI key): a neutral placeholder, never one user's Reel.
+    const hook = `0–2s: Opening shot of the ${one}.\n2–5s: ${noModel ? `The ${one} in the scene, light moving across it.` : `The model wears the ${one} and moves.`}\n5–8s: Ends on a close-up of the ${one}.`;
     return Response.json({ options: [{ ...OPTION_LABELS.hook, prompt: hook }], demo: true });
   }
 

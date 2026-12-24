@@ -4,6 +4,7 @@ import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces } from "@/lib/br
 import { checkJewelryMatch, describePiece, fileToPart, generateImage, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
 import { checkShootPass, shootPass } from "@/lib/pass";
 import { lookLine } from "@/lib/looks";
+import { closeUpFromWornPhoto } from "@/lib/closeup";
 import { z } from "zod";
 
 export const maxDuration = 120;
@@ -71,8 +72,10 @@ export async function POST(request: Request) {
     const n = Number(pick?.index);
     if (Number.isInteger(n) && n >= 0 && n < wornParts.length) base = wornParts[n];
   }
+  // Base parts are only used if the masked close-up below fails (no earring found, fal unavailable).
+  const baseParts: Part[] = [];
   if (base) {
-    parts.unshift(
+    baseParts.push(
       { text: "BASE PHOTO (the brand's real product photo). EDIT THIS PHOTO instead of drawing a new one. Keep the ear, the skin right around it and the earring EXACTLY as they are, untouched: do not redraw, move, resize or restyle the earring. Change everything else to fit the Shot and the look: background, light and color grade, the hair (color and cut as the model description says), clothing at the edges. Keep it a tight close-up so the earring stays large and sharp, reframed to vertical 9:16:" },
       base,
     );
@@ -124,8 +127,23 @@ export async function POST(request: Request) {
     if (refused) return refused;
   }
   try {
-    let image = await generateImage([...parts, { text: prompt }], "9:16");
     let warning = "";
+    // Close-up: keep the real earring pixel for pixel (masked edit of the brand's worn photo).
+    if (base && "inline_data" in base) {
+      const sceneText = [
+        noModel ? "" : model.length ? "" : modelDescription ? `The model: ${modelDescription}.` : "",
+        scene ? `Setting: ${scene}.` : "",
+        `Look: ${look}. Mood: ${b.mood}.`,
+        `Shot: ${shot}`,
+        fix ? `Change requested: ${fix}.` : "",
+      ].filter(Boolean).join(" ");
+      const exact = await closeUpFromWornPhoto(base.inline_data, sceneText).catch((e) => {
+        console.warn("masked close-up failed, drawing instead:", e instanceof Error ? e.message : e);
+        return null;
+      });
+      if (exact) return Response.json({ image: exact, warning, exact: true, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
+    }
+    let image = await generateImage([...baseParts, ...parts, { text: prompt }], "9:16");
     const check = await checkJewelryMatch(productParts, image).catch(() => null);
     if (check?.major) {
       // One redraw that names exactly what was wrong.

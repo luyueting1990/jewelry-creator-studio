@@ -30,12 +30,7 @@ export async function POST(request: Request) {
   const owner = await currentUserIsOwner().catch(() => false);
   if (!uid || (!owner && !checkShootPass(uid, body.data.pass))) return Response.json({ error: "Make the stills first (they include the video)." }, { status: 403 });
   try {
-    // Close-ups warp when the head turns fast: keep them gentle unless the shot itself asks for more.
-    const closeUp = /close[- ]?up|macro|on her ear|ear fills|fill(s)? the frame/i.test(body.data.prompt);
-    const gentle = closeUp && !/fast|quick|snap|whip|spin|flip/i.test(body.data.prompt)
-      ? " Gentle and slow: small head movement, the camera nearly still or drifting slightly; no fast turns."
-      : " Fluid, natural, continuous motion like a real fashion film; the camera moves with intent.";
-    const motion = `${body.data.prompt}${gentle} The earrings stay exactly as in the image, only swinging naturally with her movement. Photoreal.`;
+    const motion = `${body.data.prompt} Fluid, natural, continuous motion like a real fashion film; the camera moves with intent. The earrings stay exactly as in the image, only swinging naturally with her movement. Photoreal.`;
     const avoid = "morphing jewelry, changing earrings, extra jewelry, warped face, extra fingers, blur, flicker, text, watermark, slow motion, frozen";
     const id =
       owner && body.data.engine === "wan"

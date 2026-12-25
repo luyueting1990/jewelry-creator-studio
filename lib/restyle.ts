@@ -5,7 +5,7 @@ import { sam3 } from "./tryon";
  * Kive-style close-up: keep ONLY the real earring from the brand's worn photo (exact pixels) and redraw
  * everything else as a new model and scene (ear, skin, hair, background). About $0.07 on fal.
  */
-const FILL = process.env.FAL_FILL_MODEL ?? "fal-ai/flux-pro/v1/fill";
+const FILL = process.env.FAL_RESTYLE_MODEL ?? "fal-ai/flux-lora-fill";
 
 async function fal(model: string, body: unknown): Promise<Record<string, unknown>> {
   const key = process.env.FAL_KEY;
@@ -29,7 +29,7 @@ export async function newModelCloseUp(photo: { mime_type: string; data: string }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (ear[y * W + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
 
   // Tight 9:16 frame: the earring fills about half the height, like a jewelry campaign close-up.
-  let ch = Math.min(H, Math.round((y1 - y0 + 1) * 2.1)), cw = Math.round((ch * 9) / 16);
+  let ch = Math.min(H, Math.round((y1 - y0 + 1) * 2.7)), cw = Math.round((ch * 9) / 16);
   if (cw > W) { cw = W; ch = Math.round((W * 16) / 9); }
   const left = Math.max(0, Math.min(W - cw, Math.round((x0 + x1) / 2 - cw / 2)));
   const top = Math.max(0, Math.min(H - ch, Math.round(y0 - ch * 0.28)));
@@ -46,7 +46,9 @@ export async function newModelCloseUp(photo: { mime_type: string; data: string }
     image_url: png(photoCrop),
     mask_url: png(await sharp(fillMask, { raw: { width: OW, height: OH, channels: 1 } }).png().toBuffer()),
     output_format: "png",
-    safety_tolerance: "5",
+    image_size: { width: OW, height: OH },
+    num_inference_steps: 28,
+    paste_back: true,
   });
   const url = (out.images as { url?: string }[] | undefined)?.[0]?.url;
   if (!url) throw new Error("No image returned");

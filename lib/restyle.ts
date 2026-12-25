@@ -46,7 +46,7 @@ export async function newModelCloseUp(photo: { mime_type: string; data: string }
     image_url: png(photoCrop),
     mask_url: png(await sharp(fillMask, { raw: { width: OW, height: OH, channels: 1 } }).png().toBuffer()),
     output_format: "png",
-    safety_tolerance: "2",
+    safety_tolerance: "5",
   });
   const url = (out.images as { url?: string }[] | undefined)?.[0]?.url;
   if (!url) throw new Error("No image returned");

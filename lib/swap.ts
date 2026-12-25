@@ -77,7 +77,7 @@ export type SwapResult = { image: string; swapped: number; skipped: string; debu
  * `still` is a data URL; `product` is the piece's clean product photo (jewelry on white).
  * Returns the still with the real piece pasted over each drawn one it could match.
  */
-export async function swapRealPiece(still: string, product: { mime_type: string; data: string }, type: string): Promise<SwapResult> {
+export async function swapRealPiece(still: string, product: { mime_type: string; data: string }, type: string, prompt?: string): Promise<SwapResult> {
   const stillBuf = Buffer.from(still.slice(still.indexOf(",") + 1), "base64");
   const stillImg = sharp(stillBuf).removeAlpha();
   const { width: SW = 0, height: SH = 0 } = await stillImg.metadata();
@@ -86,7 +86,7 @@ export async function swapRealPiece(still: string, product: { mime_type: string;
   const { width: PW = 0, height: PH = 0 } = await sharp(prodPng).metadata();
   if (!SW || !SH || !PW || !PH) return { image: still, swapped: 0, skipped: "Couldn't read the images." };
 
-  const what = `the ${type}`;
+  const what = prompt ?? `the ${type}`;
   const [stillMaskRaw, prodMaskRaw] = await Promise.all([segment(stillPng, what), segment(prodPng, what)]);
 
   // The real piece: the largest region in the product photo (a photo of a pair gives one piece).

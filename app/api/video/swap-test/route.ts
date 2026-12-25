@@ -9,6 +9,7 @@ const Body = z.object({
   image: z.string().startsWith("data:image/").max(6_000_000),
   product: z.string().startsWith("data:image/").max(6_000_000),
   type: JewelryTypeSchema,
+  prompt: z.string().max(200).optional(),
 });
 
 /** Owner-only: try the real-piece swap on an existing still (fractions of a cent, no new picture is made). */
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
   const m = /^data:([^;]+);base64,(.+)$/.exec(body.data.product);
   if (!m) return Response.json({ error: "Bad product image." }, { status: 400 });
   try {
-    return Response.json(await swapRealPiece(body.data.image, { mime_type: m[1], data: m[2] }, body.data.type));
+    return Response.json(await swapRealPiece(body.data.image, { mime_type: m[1], data: m[2] }, body.data.type, body.data.prompt));
   } catch (err) {
     return Response.json({ error: err instanceof Error ? err.message : "Swap failed" }, { status: 502 });
   }

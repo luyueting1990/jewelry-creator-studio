@@ -122,11 +122,12 @@ export async function tryOnNewModel(shop: { mime_type: string; data: string }, m
   const pieceMask = await sharp({ create: { width: W, height: H, channels: 3, background: "black" } })
     .composite([{ input: await sharp(piece).extractChannel(3).toColourspace("b-w").png().toBuffer(), left: Math.max(0, left), top: Math.max(0, top) }])
     .extractChannel(0).raw().toBuffer();
-  const grown = await sharp(pieceMask, { raw: { width: W, height: H, channels: 1 } }).blur(Math.max(3, Math.round(W * 0.012))).threshold(10).extractChannel(0).raw().toBuffer();
+  const grown = await sharp(pieceMask, { raw: { width: W, height: H, channels: 1 } }).blur(Math.max(2, Math.round(W * 0.006))).threshold(10).extractChannel(0).raw().toBuffer();
   const band = Buffer.alloc(W * H);
   for (let i = 0; i < W * H; i++) band[i] = grown[i] && pieceMask[i] < 128 ? 255 : 0;
   const fill = await fal(FILL, {
-    prompt: `Close-up photo of a woman's ear wearing a silver and red rose earring; the skin of the earlobe naturally pierced, with a soft realistic contact shadow under the earring, consistent lighting, photorealistic. ${modelText}. No text.`,
+    // Describe ONLY skin here: naming jewelry makes the fill draw extra jewelry parts in the band.
+    prompt: `Smooth natural bare skin of the earlobe, cheek and neck, with a very soft contact shadow, matching the surrounding skin tone, texture and lighting exactly. Photorealistic skin only. No jewelry, no metal, no beads, no rings, no loops, no text.`,
     image_url: png(placed),
     mask_url: png(await sharp(band, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer()),
     output_format: "png",

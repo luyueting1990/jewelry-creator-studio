@@ -55,13 +55,13 @@ function bbox(px: Buffer, w: number, h: number) {
   return { x0, y0, x1, y1, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
-export async function tryOnNewModel(shop: { mime_type: string; data: string }, modelText: string) {
+export async function tryOnNewModel(shop: { mime_type: string; data: string }, modelText: string, reuseModel?: string) {
   const shopBuf = await sharp(Buffer.from(shop.data, "base64")).rotate().removeAlpha().jpeg({ quality: 95 }).toBuffer();
   const { width: W = 0, height: H = 0 } = await sharp(shopBuf).metadata();
   const ratio = W / H < 0.6 ? "9:16" : W / H < 0.72 ? "2:3" : W / H < 0.9 ? "3:4" : "1:1";
 
   // 1. New model, same framing, bare ears.
-  const modelUrl = await falImage(
+  const modelUrl = reuseModel ?? await falImage(
     `Replace the person in this photo with a different woman: ${modelText}. Keep exactly the same camera angle, crop, head position, and the ear in the same place and size. Remove ALL jewelry: her ears are completely bare, no earrings, no studs, no piercing jewelry. Photorealistic skin texture, natural light. No text.`,
     [`data:image/jpeg;base64,${shopBuf.toString("base64")}`],
     ratio,
@@ -77,13 +77,26 @@ export async function tryOnNewModel(shop: { mime_type: string; data: string }, m
   const shopRgb = await sharp(shopBuf).raw().toBuffer();
 
   // 3. Where the ear is in both pictures (normalised 0–1000 boxes).
-  type Boxes = { shop: number[]; model: number[] };
-  const boxes = (await generateJson([
+  const raw = (await generateJson([
     toPart(shopBuf), toPart(modelBuf),
     { text: 'Image 1 and image 2 each show a person\'s ear. Return JSON {"shop":[ymin,xmin,ymax,xmax],"model":[ymin,xmin,ymax,xmax]} with the bounding box of the visible ear (outer ear incl. earlobe) in image 1 (shop) and image 2 (model), each value 0-1000 of the image height/width.' },
-  ], { temperature: 0 }).catch(() => null)) as Boxes | null;
+  ], { temperature: 0 }).catch(() => null)) as unknown;
+  // Gemini answers either {shop:[…],model:[…]} or [{box_2d:[…],label:"shop"},{box_2d:[…],label:"model"}].
+  const boxes: { shop?: number[]; model?: number[] } = {};
+  if (Array.isArray(raw)) {
+    raw.forEach((b: { box_2d?: number[]; label?: string }, i: number) => {
+      const k = /model|2/.test(String(b.label ?? "")) ? "model" : /shop|1/.test(String(b.label ?? "")) ? "shop" : i === 0 ? "shop" : "model";
+      if (Array.isArray(b.box_2d)) boxes[k] = b.box_2d;
+    });
+  } else if (raw && typeof raw === "object") {
+    const r = raw as Record<string, unknown>;
+    for (const k of ["shop", "model"] as const) {
+      const v = r[k] as number[] | { box_2d?: number[] } | undefined;
+      boxes[k] = Array.isArray(v) ? v : v?.box_2d;
+    }
+  }
   let s = 1, dx = 0, dy = 0;
-  if (boxes?.shop?.length === 4 && boxes?.model?.length === 4) {
+  if (boxes.shop?.length === 4 && boxes.model?.length === 4) {
     const [sy0, sx0, sy1] = boxes.shop.map((v, i) => (v / 1000) * (i % 2 ? W : H));
     const [my0, mx0, my1] = boxes.model.map((v, i) => (v / 1000) * (i % 2 ? W : H));
     s = Math.max(0.5, Math.min(2, (my1 - my0) / Math.max(1, sy1 - sy0)));

@@ -71,7 +71,7 @@ const meanLuma = (rgb: Buffer, alpha: Buffer) => {
   return n ? s / n : 128;
 };
 
-export type SwapResult = { image: string; swapped: number; skipped: string };
+export type SwapResult = { image: string; swapped: number; skipped: string; debug?: Record<string, unknown> };
 
 /**
  * `still` is a data URL; `product` is the piece's clean product photo (jewelry on white).
@@ -112,6 +112,12 @@ export async function swapRealPiece(still: string, product: { mime_type: string;
   if (!drawn.length) return { image: still, swapped: 0, skipped: `Couldn't find the ${type} in this still.` };
 
   const stillRgb = await sharp(stillPng).removeAlpha().raw().toBuffer();
+  const debug: Record<string, unknown> = {
+    still: [SW, SH], product: [PW, PH], real: { x: rx0, y: ry0, w: rw, h: rh },
+    drawn: drawn.map((d) => ({ x: Math.round(d.x0 / ss), y: Math.round(d.y0 / ss), w: Math.round((d.x1 - d.x0 + 1) / ss), h: Math.round((d.y1 - d.y0 + 1) / ss) })),
+    stillMask: `data:image/png;base64,${(await sharp(stillMaskRaw).resize(200).png().toBuffer()).toString("base64")}`,
+    productMask: `data:image/png;base64,${(await sharp(prodMaskRaw).resize(200).png().toBuffer()).toString("base64")}`,
+  };
   const layers: OverlayOptions[] = [];
   const skipped: string[] = [];
   for (const d of drawn) {
@@ -151,7 +157,7 @@ export async function swapRealPiece(still: string, product: { mime_type: string;
     }
     layers.push({ input: await sharp(rgba, { raw: { width: tw, height: th, channels: 4 } }).png().toBuffer(), left, top });
   }
-  if (!layers.length) return { image: still, swapped: 0, skipped: skipped.join("; ") };
+  if (!layers.length) return { image: still, swapped: 0, skipped: skipped.join("; "), debug };
   const out = await sharp(stillPng).composite(layers).jpeg({ quality: 92 }).toBuffer();
-  return { image: `data:image/jpeg;base64,${out.toString("base64")}`, swapped: layers.length, skipped: skipped.join("; ") };
+  return { image: `data:image/jpeg;base64,${out.toString("base64")}`, swapped: layers.length, skipped: skipped.join("; "), debug };
 }

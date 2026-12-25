@@ -4,7 +4,6 @@ import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces } from "@/lib/br
 import { checkJewelryMatch, describePiece, fileToPart, generateImage, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
 import { checkShootPass, shootPass } from "@/lib/pass";
 import { lookLine } from "@/lib/looks";
-import { swapRealPiece } from "@/lib/swap";
 import { closeUpFromWornPhoto } from "@/lib/closeup";
 import { z } from "zod";
 
@@ -44,7 +43,6 @@ export async function POST(request: Request) {
   const productParts: Part[] = [];
   const blueprints: string[] = [];
   const wornParts: Part[] = []; // the first piece's photos of it being worn (not the clean close-up)
-  let cleanPart: Part | null = null; // the first piece on white, for swapping in the real piece
   for (const [i, type] of types.data.entries()) {
     const all = files(form, `product${i}`);
     if (!all.length) return Response.json({ error: "Add photos for each piece." }, { status: 400 });
@@ -52,7 +50,7 @@ export async function POST(request: Request) {
     const photos = [...all.filter((f) => f.name.includes("-clean")), ...all.filter((f) => !f.name.includes("-clean"))].slice(0, 4);
     const ps = await Promise.all(photos.map(fileToPart));
     productParts.push(...ps);
-    if (i === 0) photos.forEach((f, k) => (f.name.includes("-clean") ? (cleanPart ??= ps[k]) : wornParts.push(ps[k])));
+    if (i === 0) photos.forEach((f, k) => !f.name.includes("-clean") && wornParts.push(ps[k]));
     const kind = mismatched.has(i) ? "mismatched earring pair" : type;
     parts.push({ text: `PIECE ${i + 1} (${kind}). The real product: copy it exactly, including HOW it sits on the body as the worn photos show (ignore the person in them):` }, ...ps);
     // The brand's confirmed description wins; otherwise the AI reads the photos.
@@ -156,22 +154,7 @@ export async function POST(request: Request) {
       const again = await checkJewelryMatch(productParts, image).catch(() => null);
       if (again?.major) warning = again.problems || "The jewelry may not match exactly. Try Redo.";
     }
-    // Cover the drawn piece with the real one from its product photo (one piece only, needs a clean photo).
-    let swapped = 0;
-    const clean = cleanPart as Part | null;
-    if (types.data.length === 1 && clean && "inline_data" in clean) {
-      const sw = await swapRealPiece(image, clean.inline_data, types.data[0]).catch((e) => {
-        console.warn("real-piece swap failed:", e instanceof Error ? e.message : e);
-        return null;
-      });
-      if (sw) {
-        image = sw.image;
-        swapped = sw.swapped;
-        if (sw.swapped) warning = "";
-        if (sw.skipped) warning = [warning, `Real ${types.data[0]} not pasted: ${sw.skipped}.`].filter(Boolean).join(" ");
-      }
-    }
-    return Response.json({ image, warning, swapped, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
+    return Response.json({ image, warning, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
   } catch (err) {
     if (charged) await refundCredits(1, "keyframe failed");
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't make the still" }, { status: 502 });

@@ -35,7 +35,7 @@ const png = (b: Buffer) => `data:image/png;base64,${b.toString("base64")}`;
 const toPart = (b: Buffer, mime = "image/jpeg"): Part => ({ inline_data: { mime_type: mime, data: b.toString("base64") } });
 
 /** Single-channel 0/255 mask of the largest object SAM 3 finds for `prompt`, at w×h. */
-async function sam3(image: Buffer, prompt: string, w: number, h: number): Promise<Buffer> {
+export async function sam3(image: Buffer, prompt: string, w: number, h: number): Promise<Buffer> {
   const out = await fal(SAM3, { image_url: png(image), prompt, apply_mask: false, return_multiple_masks: true, max_masks: 3, include_scores: true, sync_mode: true });
   const masks = (out.masks as { url: string }[] | undefined) ?? [];
   let best: Buffer | null = null, bestArea = 0;

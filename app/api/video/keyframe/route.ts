@@ -1,10 +1,10 @@
 import { checkLimitUnlessOwner } from "@/lib/limits";
 import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
 import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces } from "@/lib/brief";
-import { checkJewelryMatch, describePiece, fileToPart, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
+import { checkJewelryMatch, describePiece, fileToPart, generateImage, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
 import { checkShootPass, shootPass } from "@/lib/pass";
 import { lookLine } from "@/lib/looks";
-import { pieceReferences } from "@/lib/piece-photos";
+import { closeUpFromWornPhoto } from "@/lib/closeup";
 import { z } from "zod";
 
 export const maxDuration = 120;
@@ -42,13 +42,15 @@ export async function POST(request: Request) {
   const parts: Part[] = [];
   const productParts: Part[] = [];
   const blueprints: string[] = [];
+  const wornParts: Part[] = []; // the first piece's photos of it being worn (not the clean close-up)
   for (const [i, type] of types.data.entries()) {
     const all = files(form, `product${i}`);
     if (!all.length) return Response.json({ error: "Add photos for each piece." }, { status: 400 });
     // The clean close-up first: it shows only the jewelry, sharp.
     const photos = [...all.filter((f) => f.name.includes("-clean")), ...all.filter((f) => !f.name.includes("-clean"))].slice(0, 4);
-    const ps = await pieceReferences(type, photos); // zoomed in, plus one for the true size
+    const ps = await Promise.all(photos.map(fileToPart));
     productParts.push(...ps);
+    if (i === 0) photos.forEach((f, k) => !f.name.includes("-clean") && wornParts.push(ps[k]));
     const kind = mismatched.has(i) ? "mismatched earring pair" : type;
     parts.push({ text: `PIECE ${i + 1} (${kind}). The real product: copy it exactly, including HOW it sits on the body as the worn photos show (ignore the person in them):` }, ...ps);
     // The brand's confirmed description wins; otherwise the AI reads the photos.
@@ -58,7 +60,26 @@ export async function POST(request: Request) {
   }
   const anchor = files(form, "anchor")[0];
   const startFrameFile = files(form, "start")[0];
+  // Close-ups start from the brand's own worn photo, edited around the earring (the way Kive does it), so the
+  // earring is the real one and is never redrawn. Wider shots still draw the scene from the references.
   const closeUp = /close[- ]?up|macro|on her ear|ear fills|fill(s)? the frame/i.test(shot);
+  let base: Part | null = null;
+  if (closeUp && !startFrameFile && types.data.length === 1 && types.data[0] === "earring" && wornParts.length) {
+    const pick = (await generateJson(
+      [...wornParts, { text: `Which of these ${wornParts.length} photos shows the earring worn on an ear the largest and sharpest? Reply JSON {"index": n} with n from 0, or {"index": -1} if none shows it worn.` }],
+      { temperature: 0 },
+    ).catch(() => null)) as { index?: number } | null;
+    const n = Number(pick?.index);
+    if (Number.isInteger(n) && n >= 0 && n < wornParts.length) base = wornParts[n];
+  }
+  // Base parts are only used if the masked close-up below fails (no earring found, fal unavailable).
+  const baseParts: Part[] = [];
+  if (base) {
+    baseParts.push(
+      { text: "BASE PHOTO (the brand's real product photo). EDIT THIS PHOTO instead of drawing a new one. Keep the ear, the skin right around it and the earring EXACTLY as they are, untouched: do not redraw, move, resize or restyle the earring. Change everything else to fit the Shot and the look: background, light and color grade, the hair (color and cut as the model description says), clothing at the edges. Keep it a tight close-up so the earring stays large and sharp, reframed to vertical 9:16:" },
+      base,
+    );
+  }
   // A shot that is the same frame as another (a reveal: same hand, same earring, same spot, only the model added
   // or removed) is drawn as an edit of that still, so everything else stays identical across the cut.
   const same = files(form, "same")[0];
@@ -107,7 +128,22 @@ export async function POST(request: Request) {
   }
   try {
     let warning = "";
-    let image = await generateImage([...parts, { text: prompt }], "9:16");
+    // Close-up: keep the real earring pixel for pixel (masked edit of the brand's worn photo).
+    if (base && "inline_data" in base) {
+      const sceneText = [
+        noModel ? "" : model.length ? "" : modelDescription ? `The model: ${modelDescription}.` : "",
+        scene ? `Setting: ${scene}.` : "",
+        `Look: ${look}. Mood: ${b.mood}.`,
+        `Shot: ${shot}`,
+        fix ? `Change requested: ${fix}.` : "",
+      ].filter(Boolean).join(" ");
+      const exact = await closeUpFromWornPhoto(base.inline_data, sceneText).catch((e) => {
+        console.warn("masked close-up failed, drawing instead:", e instanceof Error ? e.message : e);
+        return null;
+      });
+      if (exact) return Response.json({ image: exact, warning, exact: true, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
+    }
+    let image = await generateImage([...baseParts, ...parts, { text: prompt }], "9:16");
     const check = await checkJewelryMatch(productParts, image).catch(() => null);
     if (check?.major) {
       // One redraw that names exactly what was wrong.

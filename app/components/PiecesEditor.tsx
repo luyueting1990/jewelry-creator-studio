@@ -165,9 +165,9 @@ async function dataUrlToFile(url: string, name: string): Promise<File> {
 }
 
 /** Paste a product page link; the server pulls its photos (and an earring's size if listed). */
-function ProductLink({ type, onLoaded }: { type: JewelryType; onLoaded: (patch: Partial<PieceDraft>) => void }) {
+function ProductLink({ onLoaded }: { onLoaded: (patch: Partial<PieceDraft>) => void }) {
   const [url, setUrl] = useState("");
-  const [options, setOptions] = useState<{ name: string; files: File[] }[]>([]);
+  const [options, setOptions] = useState<{ name: string; file: File }[]>([]);
   const [chosen, setChosen] = useState(0);
   const [state, setState] = useState<"idle" | "loading" | "error" | "done">("idle");
   const [message, setMessage] = useState("");
@@ -179,21 +179,19 @@ function ProductLink({ type, onLoaded }: { type: JewelryType; onLoaded: (patch: 
       const res = await fetch("/api/product-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, type }),
+        body: JSON.stringify({ url }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       const photos = await Promise.all(
         (json.images as string[]).map((u, i) => dataUrlToFile(u, `product-${i + 1}`)),
       );
-      // Photos come sorted: the ones that show the piece largest first, per color when there are several.
-      const pick = (list: number[]) => list.flatMap((i) => (photos[i] ? [photos[i]] : [])).slice(0, 4);
-      const variants = (json.variants ?? []) as { name: string; photos: number[] }[];
-      const opts = variants.map((v) => ({ name: v.name, files: pick(v.photos) })).filter((o) => o.files.length);
+      const variants = (json.variants ?? []) as { name: string; index: number }[];
+      const opts = variants.filter((v) => photos[v.index]).map((v) => ({ name: v.name, file: photos[v.index] }));
       setOptions(opts);
       setChosen(0);
-      // With color options, start with the color the link points to; the user can pick another below.
-      const patch: Partial<PieceDraft> = { photos: opts.length > 1 ? opts[0].files : pick(json.order ?? photos.map((_, i) => i)), title: json.title };
+      // With color options, start with the first color's photo; the user can pick another below.
+      const patch: Partial<PieceDraft> = { photos: opts.length > 1 ? [opts[0].file] : photos.slice(0, 4), title: json.title };
       if (json.lengthMm) patch.lengthMm = String(json.lengthMm);
       if (json.widthMm) patch.widthMm = String(json.widthMm);
       onLoaded(patch);
@@ -242,7 +240,7 @@ function ProductLink({ type, onLoaded }: { type: JewelryType; onLoaded: (patch: 
                 type="button"
                 onClick={() => {
                   setChosen(i);
-                  onLoaded({ photos: o.files });
+                  onLoaded({ photos: [o.file] });
                 }}
                 className={`rounded-full border px-3 py-1 text-xs ${chosen === i ? "border-black bg-black text-white" : "border-stone-300 hover:border-black"}`}
               >
@@ -331,7 +329,6 @@ export function PiecesEditor({
           </div>
           {p.fromLink && (
             <ProductLink
-              type={p.type}
               onLoaded={(patch) => {
                 // A product this brand already checked comes back with its confirmed description.
                 const saved = patch.title ? savedDescription(patch.title) : undefined;

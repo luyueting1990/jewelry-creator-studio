@@ -98,18 +98,22 @@ export async function readProductPage(url: URL): Promise<ProductPage> {
 
   const images: ProductPage["images"] = [];
   const indexOf = new Map<string, number>();
+  let why = "";
   for (const src of unique) {
     const safe = isSafePublicUrl(src);
     if (!safe) continue;
     const res = await fetch(safe, { headers: { "User-Agent": UA } }).catch(() => null);
     const mime = res?.headers.get("content-type")?.split(";")[0] ?? "";
-    if (!res?.ok || !mime.startsWith("image/")) continue;
+    if (!res?.ok || !mime.startsWith("image/")) {
+      why ||= res ? `the shop answered ${res.status} for ${safe.hostname}` : `${safe.hostname} didn't answer`;
+      continue;
+    }
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.byteLength > MAX_IMAGE_BYTES) continue;
     indexOf.set(src, images.length);
     images.push({ mime, data: buf.toString("base64") });
   }
-  if (!images.length) throw new Error("Couldn't download the product photos");
+  if (!images.length) throw new Error(`Couldn't download the product photos${why ? ` (${why})` : ""}`);
   const nameOf = (v: { name: string }) => v.name.split(" / ")[0].trim();
   const options = [...new Set(found.variants.map(nameOf))].map((name) => {
     const image = found.variants.find((v) => nameOf(v) === name && v.image)?.image;

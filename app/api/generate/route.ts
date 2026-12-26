@@ -4,6 +4,7 @@ import { ANGLES } from "@/lib/motion";
 import { checkShootPass, framePass, hashImage, shootPass } from "@/lib/pass";
 import { BriefSchema, JEWELRY, JewelryTypeSchema, MAX_PIECES, listPieces, maxPiecesFor, stackingLine } from "@/lib/brief";
 import { ASPECT_RATIOS, checkJewelryMatch, dataUrlToPart, describePiece, fileToPart, generateImage, hasGeminiKey, type AspectRatio, type Part } from "@/lib/gemini";
+import { pieceReferences } from "@/lib/piece-photos";
 import { z } from "zod";
 
 export const maxDuration = 300;
@@ -133,7 +134,7 @@ Color palette: ${b.palette.join(", ")}. Mood: ${b.mood}.
 No text, logos or watermarks.`;
 
   // An exact written blueprint of each piece keeps the image model from redesigning it.
-  const photoParts = await Promise.all(pieces.map((p) => Promise.all(p.photos.map(fileToPart))));
+  const photoParts = await Promise.all(pieces.map((p) => pieceReferences(p.type, p.photos)));
   const blueprints = await Promise.all(
     pieces.map((p, i) => {
       const confirmed = String(form.get(`description${i}`) ?? "").trim().slice(0, 900);

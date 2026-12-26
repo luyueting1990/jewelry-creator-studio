@@ -42,7 +42,7 @@ function metaAll(html: string, key: string): string[] {
   return out;
 }
 
-type Found = { title: string; text: string; images: string[]; variants: { name: string; image: string }[] };
+type Found = { title: string; text: string; images: string[]; variants: { id: string; name: string; image: string | null }[] };
 
 const abs = (i: string) => (i.startsWith("//") ? `https:${i}` : i);
 
@@ -55,17 +55,17 @@ async function shopifyImages(url: URL): Promise<Found | null> {
     title?: string;
     description?: string;
     images?: string[];
-    variants?: { title?: string; featured_image?: { src?: string } | null }[];
+    variants?: { id?: number | string; title?: string; featured_image?: { src?: string } | null }[];
   } | null;
   if (!p?.images?.length) return null;
   return {
     title: p.title ?? "",
     text: (p.description ?? "").replace(/<[^>]+>/g, " "),
     images: p.images.map(abs),
-    // Color (or style) options that have their own photo, e.g. "Gold", "Silver".
+    // Options such as "Gold", "Silver". Many shops attach a photo to only some of them.
     variants: (p.variants ?? [])
-      .filter((v) => v.title && v.featured_image?.src)
-      .map((v) => ({ name: v.title as string, image: abs(v.featured_image!.src as string) })),
+      .filter((v) => v.title)
+      .map((v) => ({ id: String(v.id ?? ""), name: v.title as string, image: v.featured_image?.src ? abs(v.featured_image.src) : null })),
   };
 }
 
@@ -73,8 +73,10 @@ export type ProductPage = {
   title: string;
   text: string;
   images: { mime: string; data: string }[];
-  /** Options with their own photo; `index` points into `images`. */
-  variants: { name: string; index: number }[];
+  /** Options (color, metal…); `photo` points into `images`, or is null when the shop attached none. */
+  options: { name: string; photo: number | null }[];
+  /** The option the link itself points to (?variant=…), if any. */
+  linked: string | null;
 };
 
 export async function readProductPage(url: URL): Promise<ProductPage> {
@@ -89,10 +91,7 @@ export async function readProductPage(url: URL): Promise<ProductPage> {
     found = { title, text, images, variants: [] };
   }
 
-  // One option per distinct photo (sizes of the same color share a photo).
-  const seen = new Set<string>();
-  const options = found.variants.filter((v) => !seen.has(v.image) && seen.add(v.image));
-  const unique = [...new Set([...options.map((v) => v.image), ...found.images])]
+  const unique = [...new Set([...found.images, ...found.variants.flatMap((v) => (v.image ? [v.image] : []))])]
     .map((i) => new URL(i, url).toString())
     .slice(0, MAX_IMAGES);
   if (!unique.length) throw new Error("No product photos found on that page");
@@ -111,14 +110,19 @@ export async function readProductPage(url: URL): Promise<ProductPage> {
     images.push({ mime, data: buf.toString("base64") });
   }
   if (!images.length) throw new Error("Couldn't download the product photos");
-  const variants = options
-    .map((v) => ({ name: v.name.split(" / ")[0], index: indexOf.get(new URL(v.image, url).toString()) ?? -1 }))
-    .filter((v) => v.index >= 0);
+  const nameOf = (v: { name: string }) => v.name.split(" / ")[0].trim();
+  const options = [...new Set(found.variants.map(nameOf))].map((name) => {
+    const image = found.variants.find((v) => nameOf(v) === name && v.image)?.image;
+    return { name, photo: image ? (indexOf.get(new URL(image, url).toString()) ?? null) : null };
+  });
+  const id = url.searchParams.get("variant");
+  const linkedVariant = id ? found.variants.find((v) => v.id === id) : undefined;
   return {
     title: found.title.trim(),
     text: found.text.replace(/\s+/g, " ").trim().slice(0, 3000),
     images,
-    variants: variants.length > 1 ? variants : [],
+    options,
+    linked: linkedVariant ? nameOf(linkedVariant) : null,
   };
 }
 

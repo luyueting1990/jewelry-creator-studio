@@ -1,6 +1,7 @@
 import { checkLimit } from "@/lib/limits";
 import { JewelryTypeSchema } from "@/lib/brief";
-import { describePiece, fileToPart, hasGeminiKey } from "@/lib/gemini";
+import { describePiece, hasGeminiKey } from "@/lib/gemini";
+import { pieceReferences } from "@/lib/piece-photos";
 
 export const maxDuration = 60;
 
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
   if (!hasGeminiKey()) return Response.json({ description: `A ${type} (demo mode: connect the AI to read your photos).` });
   try {
     const kind = form.get("mismatched") === "1" ? "mismatched earring pair" : type;
-    const description = await describePiece(kind, await Promise.all(photos.map(fileToPart)));
+    const description = await describePiece(kind, await pieceReferences(type, photos));
     if (!description) throw new Error("No description came back.");
     return Response.json({ description });
   } catch (err) {

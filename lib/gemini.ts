@@ -146,21 +146,18 @@ export const ASPECT_RATIOS = ["4:5", "1:1", "9:16"] as const;
 export type AspectRatio = (typeof ASPECT_RATIOS)[number];
 
 /**
- * Pictures: Google directly (IMAGE_PROVIDER=gemini), fal (IMAGE_PROVIDER=fal), or by default Google with fal as
- * the fallback when Google's balance or cap stops it, so the app keeps working on the fal balance.
+ * Pictures: fal (IMAGE_PROVIDER=fal), Google directly (IMAGE_PROVIDER=gemini), or by default fal's Nano Banana 3
+ * with Google as the fallback when fal stops (no key, empty balance, an outage).
  */
 export async function generateImage(parts: Part[], aspectRatio: AspectRatio = "4:5"): Promise<string> {
   const provider = process.env.IMAGE_PROVIDER ?? "auto";
   if (provider === "fal") return falFromParts(parts, aspectRatio);
+  if (provider === "gemini" || !process.env.FAL_KEY) return geminiImage(parts, aspectRatio);
   try {
-    return await geminiImage(parts, aspectRatio);
+    return await falFromParts(parts, aspectRatio);
   } catch (err) {
-    const paused = err instanceof Error && /paused|busy|quota|billing|credits|cap|GEMINI_API_KEY/i.test(err.message);
-    if (provider === "auto" && paused && process.env.FAL_KEY) {
-      console.warn("generateImage: Google paused, using fal:", err instanceof Error ? err.message : err);
-      return falFromParts(parts, aspectRatio);
-    }
-    throw err;
+    console.warn("generateImage: fal failed, using Google:", err instanceof Error ? err.message : err);
+    return geminiImage(parts, aspectRatio);
   }
 }
 

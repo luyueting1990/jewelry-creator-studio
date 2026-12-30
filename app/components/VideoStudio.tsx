@@ -11,6 +11,7 @@ import { ChipRow } from "./ChipRow";
 import { useOwner } from "./useOwner";
 import { ANGLES, MOTIONS, MOVES } from "@/lib/motion";
 import { parseReelPrompt } from "@/lib/reel-prompt";
+import { MAX_MOTION, plainMotion } from "@/lib/motion-prompt";
 import { deleteOwnFormat, formatsFor, readOwnFormats, saveOwnFormat, type Format } from "@/lib/formats";
 
 type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string; concept?: string };
@@ -63,7 +64,9 @@ async function toJpeg(dataUrl: string): Promise<{ url: string; blob: Blob }> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-type Plan = { concept: string; shots: { prompt: string; seconds: number }[]; /** Shots timed by the user's own prompt: cut to exactly these lengths. */ exact?: boolean };
+/** motion: how the shot moves when it is filmed; the user sees and can change it next to the still. */
+type PlanShot = { prompt: string; seconds: number; motion?: string };
+type Plan = { concept: string; shots: PlanShot[]; /** Shots timed by the user's own prompt: cut to exactly these lengths. */ exact?: boolean };
 
 const IDEAS = ["Slower push-in", "More sparkle on the jewelry", "Warmer golden light", "Model turns her head slowly"];
 
@@ -105,6 +108,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const [reelChoice, setReelChoice] = useState("");
   const [reading, setReading] = useState(false);
   const [generate, setGenerate] = useState<"" | "stills" | "film">("");
+  const [writingMotion, setWritingMotion] = useState(false);
   const timers = useRef<number[]>([]);
   // The shoot in My shoots that this film's stills, clips and Reel are saved into as each is made,
   // so a closed or sleeping tab never loses work that was already paid for.
@@ -240,6 +244,32 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     }
   }
 
+  /** Free step: writes how each shot moves, for the user to read and change before filming. Keeps what they already wrote. */
+  async function writeMotions(shots: PlanShot[], again = false) {
+    setWritingMotion(true);
+    let motions: string[] = [];
+    try {
+      const res = await fetch("/api/video/motion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shots: shots.map((x) => x.prompt.slice(0, 600)), types, noModel }),
+      });
+      const json = await res.json();
+      if (res.ok && Array.isArray(json.motions)) motions = json.motions;
+    } catch {
+      // Offline or busy: the shot's own text is used, and the user can still edit it.
+    }
+    setPlan((p) => p && { ...p, shots: p.shots.map((x, i) => (x.motion && !again ? x : { ...x, motion: motions[i] || plainMotion(x.prompt) })) });
+    if (again) setStills((all) => all && all.map((s) => ({ ...s, clip: undefined })));
+    setWritingMotion(false);
+  }
+
+  /** The user changed one shot's picture text or movement. A changed movement means that shot is filmed again. */
+  function editShot(i: number, change: Partial<PlanShot>) {
+    setPlan((p) => p && { ...p, shots: p.shots.map((x, j) => (j === i ? { ...x, ...change } : x)) });
+    if (change.motion !== undefined) setStills((all) => all && all.map((s, j) => (j === i ? { ...s, clip: undefined } : s)));
+  }
+
   const usesPlan = motion === "director" || motion === "ref";
 
   async function make(rev: string) {
@@ -340,6 +370,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     setError("");
     const n = plan.shots.length;
     setStills(Array.from({ length: n }, () => ({ image: null, blob: null, warning: "", busy: true })));
+    void writeMotions(plan.shots); // ready to read by the time the stills are
     try {
       // The first still sets the model, outfit and light; the others copy it. It must be a shot that shows her:
       // a hand-only opening has no face, hair or outfit for the rest to copy.
@@ -421,7 +452,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
           const res = await fetch("/api/video/clip", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ image: s.image, end: s.end?.image, prompt: plan.shots[i].prompt, pass }),
+            body: JSON.stringify({ image: s.image, end: s.end?.image, prompt: plan.shots[i].motion?.trim() || plainMotion(plan.shots[i].prompt), pass }),
           });
           const json = await res.json();
           if (!res.ok) throw new Error(json.error);
@@ -547,7 +578,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         <div className="mt-5 rounded-2xl border border-black/10 bg-stone-50 p-4">
           <p className="text-xs uppercase tracking-wide text-stone-500">{hasReel ? "Video prompt from your Reel" : "Video prompt"}</p>
           <p className="mt-1 text-xs text-stone-600">
-            One line per shot: timing, then what happens. Pick a plan, fix anything you like. Step 1 of 2: confirm the prompt. Step 2: check the stills before anything is filmed.
+            One line per shot: timing, then what happens. Pick a plan, fix anything you like. Step 1 of 2: confirm the prompt. Step 2: check the pictures and how each scene moves, before anything is filmed.
           </p>
           {reelOptions.length + formats.length > 1 && (
             <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Prompt plan">
@@ -737,7 +768,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                             )}
                           </div>
                           <div className="flex items-center justify-between text-xs">
-                            <span className="text-stone-500">Shot {i + 1}</span>
+                            <span className="text-stone-500">Scene {i + 1}</span>
                             <button type="button" onClick={() => redoStill(i)} disabled={s.busy || Boolean(cutting)} className="underline disabled:opacity-40">
                               Redo
                             </button>
@@ -753,9 +784,73 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                       : !stills
                       ? "Step 1: the AI makes a start and an end picture for each shot with your real jewelry. Check them, redo any you don't like (free), then bring them to life: each shot moves from its start to its end, so faces stay the same."
                       : reelMode
-                        ? "Check the stills against your jewelry before filming: filming is the costly part. Redo any still that's off (edit its line in the prompt first if needed), then film."
-                        : "Edit a shot's text above and press Redo to change that still. When all look right, bring them to life."}
+                        ? "Check the pictures against your jewelry, and read how each scene moves below. Change anything you like: nothing is filmed until you say so."
+                        : "Edit a shot's text above and press Redo to change that still. Then read how each scene moves below, change anything you like, and bring them to life."}
                   </p>
+                  {stills && (
+                    <div className="mt-4 rounded-xl border border-stone-200 bg-white p-3 sm:p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-medium">How each scene moves</p>
+                        <button
+                          type="button"
+                          onClick={() => void writeMotions(plan.shots, true)}
+                          disabled={writingMotion || Boolean(cutting)}
+                          className="text-xs underline disabled:opacity-40"
+                        >
+                          {writingMotion ? "Writing…" : "Suggest again (free)"}
+                        </button>
+                      </div>
+                      <p className="mt-1 text-xs text-stone-600">Each scene is filmed from this text. Change anything you like; the app only adds that your jewelry must stay exactly the same.</p>
+                      <ol className="mt-3 space-y-4">
+                        {plan.shots.map((x, i) => (
+                          <li key={i} className="text-sm">
+                            <p className="text-xs font-medium text-stone-500">
+                              Scene {i + 1} · {x.seconds}s
+                            </p>
+                            {reelMode && (
+                              <div className="mt-1">
+                                <label htmlFor={`picture-${i}`} className="text-xs text-stone-600">
+                                  Picture
+                                </label>
+                                <textarea
+                                  id={`picture-${i}`}
+                                  value={x.prompt}
+                                  onChange={(e) => editShot(i, { prompt: e.target.value })}
+                                  disabled={Boolean(cutting) || stills[i]?.busy}
+                                  maxLength={600}
+                                  rows={2}
+                                  className="mt-0.5 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-black disabled:text-stone-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => redoStill(i)}
+                                  disabled={!x.prompt.trim() || stills[i]?.busy || Boolean(cutting)}
+                                  className="text-xs underline disabled:opacity-40"
+                                >
+                                  {stills[i]?.busy ? "Making the picture…" : "Remake this picture"}
+                                </button>
+                              </div>
+                            )}
+                            <div className="mt-2">
+                              <label htmlFor={`motion-${i}`} className="text-xs text-stone-600">
+                                Movement
+                              </label>
+                              <textarea
+                                id={`motion-${i}`}
+                                value={x.motion ?? ""}
+                                onChange={(e) => editShot(i, { motion: e.target.value })}
+                                disabled={Boolean(cutting)}
+                                placeholder={writingMotion ? "Writing how this scene moves…" : "What moves, from start to end"}
+                                maxLength={MAX_MOTION}
+                                rows={3}
+                                className="mt-0.5 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-black disabled:text-stone-500"
+                              />
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {!stills ? (
                       reelMode ? null : <button type="button" onClick={makeStills} className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white">
@@ -766,12 +861,12 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                         <button
                           type="button"
                           onClick={animate}
-                          disabled={Boolean(cutting) || stills.some((s) => s.busy || !s.image)}
+                          disabled={Boolean(cutting) || writingMotion || stills.some((s) => s.busy || !s.image)}
                           className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-50"
                         >
                           {cutting ||
                             (stills.some((s) => s.clip)
-                              ? "🎬 Bring it to life again (only redone shots are re-filmed)"
+                              ? "🎬 Film it again (only the scenes you changed)"
                               : reelMode
                                 ? "✅ Looks right, film it"
                                 : "🎬 Bring it to life (included)")}
@@ -852,7 +947,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
 
           <div className="space-y-5 text-sm">
             {current?.id.startsWith("movie-") ? (
-              <p className="text-xs text-stone-500">To change it, edit or redo a still above, then press Bring it to life again.</p>
+              <p className="text-xs text-stone-500">To change it, edit a scene&apos;s movement or redo its picture above, then film again.</p>
             ) : (
             <div className="space-y-2">
               <p className="font-medium">Revise</p>

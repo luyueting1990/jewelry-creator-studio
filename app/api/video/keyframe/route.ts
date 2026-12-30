@@ -5,12 +5,23 @@ import { checkJewelryMatch, describePiece, fileToPart, generateImage, generateJs
 import { checkShootPass, shootPass } from "@/lib/pass";
 import { lookLine } from "@/lib/looks";
 import { closeUpFromWornPhoto } from "@/lib/closeup";
+import { MAX_HELP_PHOTOS, cleanName, mentions, plainText, pointAtPhotos } from "@/lib/help-photos";
 import { z } from "zod";
 
 export const maxDuration = 120;
 
 function files(form: FormData, key: string): File[] {
   return form.getAll(key).filter((f): f is File => f instanceof File && f.size > 0 && f.type.startsWith("image/"));
+}
+
+/** One sentence per help photo, for the close-up path that only takes words. Skipped quietly if it can't be read. */
+async function describeHelp(names: string[], photos: Part[]): Promise<string[]> {
+  if (!photos.length) return [];
+  const json = (await generateJson(
+    [...photos, { text: `For each of these ${photos.length} photos in order, describe in one plain sentence (under 30 words) the place, or the main object if it is a photo of an object, with its colors and light. No people, no jewelry. Return JSON {"photos": ["...", ...]}.` }],
+    { temperature: 0.2 },
+  ).catch(() => null)) as { photos?: unknown[] } | null;
+  return names.flatMap((n, i) => (typeof json?.photos?.[i] === "string" ? [`${n}: ${json.photos[i]}`] : []));
 }
 
 /**
@@ -28,8 +39,15 @@ export async function POST(request: Request) {
   if (!types.success) return Response.json({ error: "Add at least one piece." }, { status: 400 });
   const brief = BriefSchema.safeParse(JSON.parse(String(form.get("brief") ?? "null")));
   if (!brief.success) return Response.json({ error: "Create the shot brief first." }, { status: 400 });
-  const shot = String(form.get("shot") ?? "").trim().slice(0, 600);
-  if (!shot) return Response.json({ error: "Plan the mini movie first." }, { status: 400 });
+  const written = String(form.get("shot") ?? "").trim().slice(0, 600);
+  if (!written) return Response.json({ error: "Plan the mini movie first." }, { status: 400 });
+  // Help photos (a place, a flower, a prop): only the ones this scene's text mentions are used.
+  const helpNames = z.array(z.string()).catch([]).parse(JSON.parse(String(form.get("helpNames") ?? "[]")));
+  const helps = files(form, "help")
+    .slice(0, MAX_HELP_PHOTOS)
+    .map((file, i) => ({ file, name: cleanName(helpNames[i] ?? "") }))
+    .filter((h) => h.name && mentions(written, h.name));
+  const shot = pointAtPhotos(written, helps.map((h) => h.name));
   const concept = String(form.get("concept") ?? "").slice(0, 300);
   const fix = String(form.get("fix") ?? "").trim().slice(0, 300);
   const noModel = form.get("noModel") === "1";
@@ -92,6 +110,13 @@ export async function POST(request: Request) {
   if (model.length) parts.push({ text: "MODEL: use only this person's face, hair and look (ignore any jewelry she wears):" }, await fileToPart(model[0]));
   const outfit = files(form, "outfit").slice(0, 1);
   if (outfit.length) parts.push({ text: "OUTFIT (clothes or shoes only):" }, await fileToPart(outfit[0]));
+  const helpParts = await Promise.all(helps.map((h) => fileToPart(h.file)));
+  helps.forEach((h, i) =>
+    parts.push(
+      { text: `HELP PHOTO "${h.name}" (the user's reference; the Shot says where it goes). If it shows an object, draw that same object: same kind, shape, color and details. If it shows a place, set the shot in that same place, with its light. Never copy a person or jewelry from it:` },
+      helpParts[i],
+    ),
+  );
 
   const wearing = listPieces(types.data.map((type) => ({ type })));
   const prompt = [
@@ -104,6 +129,9 @@ export async function POST(request: Request) {
       ? `No person: ${wearing} styled in the scene${scene ? `. Setting: ${scene}` : ""}.`
       : `Unless the Shot says no person is in frame or only names a hand, a model wearing ${wearing}.${!model.length && modelDescription ? ` The model is an AI-generated person: ${modelDescription}. Match this description exactly (hair color, skin, face, outfit), even if an earlier still shows no person.` : ""}`,
     `Look (unless the Shot says otherwise, e.g. daytime instead of night): ${look}. Mood: ${b.mood}.`,
+    helps.length
+      ? `This Shot uses ${helps.map((h) => `HELP PHOTO "${h.name}"`).join(" and ")}: it must be clearly recognizable. A place from a HELP PHOTO replaces the look's and the ANCHOR's background. If the Shot is only about an object from a HELP PHOTO and names no jewelry and no person, show only what the Shot says and leave the jewelry out.`
+      : "",
     "The PIECE jewelry is the hero: copy it from its photos, never redesign it. Keep the same parts and exactly how they sit on the ear, as in the worn product photos (for example a front piece on the lobe with a post through the piercing and a part hanging from behind the lobe stays exactly that way; never turn it into a hook earring or a dangle hanging under the front piece), the same silhouette, every line and opening, colors, metal and proportions and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
     ...blueprints,
     "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
@@ -134,7 +162,9 @@ export async function POST(request: Request) {
         noModel ? "" : model.length ? "" : modelDescription ? `The model: ${modelDescription}.` : "",
         scene ? `Setting: ${scene}.` : "",
         `Look: ${look}. Mood: ${b.mood}.`,
-        `Shot: ${shot}`,
+        `Shot: ${plainText(written)}`,
+        // This path keeps the real earring and redraws the rest from words, so a help photo is put into words here.
+        ...(await describeHelp(helps.map((h) => h.name), helpParts)),
         fix ? `Change requested: ${fix}.` : "",
       ].filter(Boolean).join(" ");
       const exact = await closeUpFromWornPhoto(base.inline_data, sceneText).catch((e) => {
@@ -144,14 +174,14 @@ export async function POST(request: Request) {
       if (exact) return Response.json({ image: exact, warning, exact: true, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
     }
     let image = await generateImage([...baseParts, ...parts, { text: prompt }], "9:16");
-    const check = await checkJewelryMatch(productParts, image).catch(() => null);
+    const check = await checkJewelryMatch(productParts, image, helps.length ? shot : undefined).catch(() => null);
     if (check?.major) {
       // One redraw that names exactly what was wrong.
       image = await generateImage(
         [...parts, { text: `${prompt}\nA previous attempt got the jewelry wrong: ${check.problems}. Fix that: match the PIECE photos exactly.` }],
         "9:16",
       );
-      const again = await checkJewelryMatch(productParts, image).catch(() => null);
+      const again = await checkJewelryMatch(productParts, image, helps.length ? shot : undefined).catch(() => null);
       if (again?.major) warning = again.problems || "The jewelry may not match exactly. Try Redo.";
     }
     return Response.json({ image, warning, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });

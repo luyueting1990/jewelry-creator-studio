@@ -12,6 +12,8 @@ import { useOwner } from "./useOwner";
 import { ANGLES, MOTIONS, MOVES } from "@/lib/motion";
 import { parseReelPrompt } from "@/lib/reel-prompt";
 import { MAX_MOTION, plainMotion } from "@/lib/motion-prompt";
+import { mentions, plainText, renameMentions, unknownMentions } from "@/lib/help-photos";
+import { HelpPhotos, type HelpPhoto } from "./HelpPhotos";
 import { deleteOwnFormat, formatsFor, readOwnFormats, saveOwnFormat, type Format } from "@/lib/formats";
 
 type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string; concept?: string };
@@ -109,6 +111,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const [reading, setReading] = useState(false);
   const [generate, setGenerate] = useState<"" | "stills" | "film">("");
   const [writingMotion, setWritingMotion] = useState(false);
+  // Optional reference photos (a place, a flower, a prop), used only in the scenes that mention them.
+  const [helpPhotos, setHelpPhotos] = useState<HelpPhoto[]>([]);
+  const promptBox = useRef<HTMLTextAreaElement | null>(null);
+  const lastShot = useRef(0); // the shot box the user typed in last
   const timers = useRef<number[]>([]);
   // The shoot in My shoots that this film's stills, clips and Reel are saved into as each is made,
   // so a closed or sleeping tab never loses work that was already paid for.
@@ -252,14 +258,14 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       const res = await fetch("/api/video/motion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shots: shots.map((x) => x.prompt.slice(0, 600)), types, noModel }),
+        body: JSON.stringify({ shots: shots.map((x) => plainText(x.prompt).slice(0, 600)), types, noModel }),
       });
       const json = await res.json();
       if (res.ok && Array.isArray(json.motions)) motions = json.motions;
     } catch {
       // Offline or busy: the shot's own text is used, and the user can still edit it.
     }
-    setPlan((p) => p && { ...p, shots: p.shots.map((x, i) => (x.motion && !again ? x : { ...x, motion: motions[i] || plainMotion(x.prompt) })) });
+    setPlan((p) => p && { ...p, shots: p.shots.map((x, i) => (x.motion && !again ? x : { ...x, motion: motions[i] || plainMotion(plainText(x.prompt)) })) });
     if (again) setStills((all) => all && all.map((s) => ({ ...s, clip: undefined })));
     setWritingMotion(false);
   }
@@ -269,6 +275,51 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     setPlan((p) => p && { ...p, shots: p.shots.map((x, j) => (j === i ? { ...x, ...change } : x)) });
     if (change.motion !== undefined) setStills((all) => all && all.map((s, j) => (j === i ? { ...s, clip: undefined } : s)));
   }
+
+  /** The text of every scene as it will be used: the plan once it exists, otherwise the Reel prompt being written. */
+  const sceneTexts = plan ? plan.shots.map((x) => x.prompt) : reelMode ? parseReelPrompt(reelPrompt).map((x) => x.prompt) : [];
+
+  /** Writes @name into the prompt: at the cursor in the Reel prompt, or at the end of the shot typed in last. */
+  function mention(name: string) {
+    if (reelMode && !stills) {
+      const box = promptBox.current;
+      const at = box && box.selectionStart > 0 ? box.selectionStart : reelPrompt.split("\n")[0].length;
+      const before = reelPrompt.slice(0, at);
+      const after = reelPrompt.slice(at);
+      changeReelPrompt(`${before}${before && !/\s$/.test(before) ? " " : ""}@${name}${after && !/^[\s.,;:!?]/.test(after) ? " " : ""}${after}`);
+    } else if (plan) {
+      const i = Math.min(lastShot.current, plan.shots.length - 1);
+      editShot(i, { prompt: `${plan.shots[i].prompt.trimEnd()} @${name}` });
+    }
+  }
+
+  function changeReelPrompt(text: string) {
+    setReelPrompt(text);
+    setReelOptions((all) => all.map((o) => (o.id === reelChoice ? { ...o, prompt: text } : o)));
+  }
+
+  /** A renamed photo keeps its place in every prompt that mentions it. */
+  function renameHelp(id: string, name: string) {
+    const from = helpPhotos.find((h) => h.id === id)?.name;
+    if (!from) return;
+    setHelpPhotos((all) => all.map((h) => (h.id === id ? { ...h, name } : h)));
+    setReelPrompt((t) => renameMentions(t, from, name));
+    setReelOptions((all) => all.map((o) => ({ ...o, prompt: renameMentions(o.prompt, from, name) })));
+    setPlan((p) => p && { ...p, shots: p.shots.map((x) => ({ ...x, prompt: renameMentions(x.prompt, from, name) })) });
+  }
+
+  const helpBox = (
+    <HelpPhotos
+      photos={helpPhotos}
+      usedIn={(name) => sceneTexts.flatMap((t, i) => (mentions(t, name) ? [i + 1] : []))}
+      unknown={unknownMentions(sceneTexts.join("\n"), helpPhotos.map((h) => h.name))}
+      disabled={reading || Boolean(cutting) || generate !== "" || Boolean(stills?.some((s) => s.busy))}
+      onAdd={(more) => setHelpPhotos((all) => [...all, ...more])}
+      onRemove={(id) => setHelpPhotos((all) => all.filter((h) => h.id !== id))}
+      onRename={renameHelp}
+      onMention={mention}
+    />
+  );
 
   const usesPlan = motion === "director" || motion === "ref";
 
@@ -330,6 +381,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     if (anchor) form.append("anchor", new File([anchor], "anchor.jpg", { type: "image/jpeg" }));
     if (startOf) form.append("start", new File([startOf], "start.jpg", { type: "image/jpeg" }));
     if (same) form.append("same", new File([same], "same.jpg", { type: "image/jpeg" }));
+    const helps = helpPhotos.filter((h) => mentions(plan.shots[i].prompt, h.name));
+    helps.forEach((h) => form.append("help", h.file));
+    form.set("helpNames", JSON.stringify(helps.map((h) => h.name)));
     const res = await fetch("/api/video/keyframe", { method: "POST", body: form });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error);
@@ -452,7 +506,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
           const res = await fetch("/api/video/clip", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ image: s.image, end: s.end?.image, prompt: plan.shots[i].motion?.trim() || plainMotion(plan.shots[i].prompt), pass }),
+            body: JSON.stringify({ image: s.image, end: s.end?.image, prompt: plainText(plan.shots[i].motion?.trim() || plainMotion(plan.shots[i].prompt)), pass }),
           });
           const json = await res.json();
           if (!res.ok) throw new Error(json.error);
@@ -618,17 +672,16 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
             </div>
           )}
           <textarea
+            ref={promptBox}
+            aria-label="Video prompt"
             value={reading && !reelPrompt ? "Watching your Reel… (about 20 seconds)" : reelPrompt}
-            onChange={(e) => {
-              const text = e.target.value;
-              setReelPrompt(text);
-              setReelOptions((all) => all.map((o) => (o.id === reelChoice ? { ...o, prompt: text } : o)));
-            }}
+            onChange={(e) => changeReelPrompt(e.target.value)}
             disabled={reading || Boolean(cutting) || generate !== ""}
             rows={Math.max(4, reelPrompt.split("\n").length + 1)}
             spellCheck={false}
             className="mt-2 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 font-mono text-sm leading-relaxed outline-none focus:border-black disabled:text-stone-500"
           />
+          {helpBox}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -734,13 +787,15 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                     </span>
                     <textarea
                       value={x.prompt}
-                      onChange={(e) => setPlan({ ...plan, shots: plan.shots.map((y, j) => (j === i ? { ...y, prompt: e.target.value } : y)) })}
+                      onFocus={() => (lastShot.current = i)}
+                      onChange={(e) => editShot(i, { prompt: e.target.value })}
                       rows={3}
                       className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-black"
                     />
                   </li>
                 ))}
               </ol>
+              {imageFirst && helpBox}
               </>)}
               {imageFirst ? (
                 <div className="mt-4">
@@ -815,6 +870,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                                 <textarea
                                   id={`picture-${i}`}
                                   value={x.prompt}
+                                  onFocus={() => (lastShot.current = i)}
                                   onChange={(e) => editShot(i, { prompt: e.target.value })}
                                   disabled={Boolean(cutting) || stills[i]?.busy}
                                   maxLength={600}

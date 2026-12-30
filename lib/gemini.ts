@@ -102,6 +102,8 @@ export async function describePiece(type: string, photos: Part[]): Promise<strin
 export async function checkJewelryMatch(
   productParts: Part[],
   shotDataUrl: string,
+  /** What the shot asked for, when it may leave the jewelry out (for example only a flower in a hand). */
+  shot?: string,
 ): Promise<{ match: boolean; problems: string; major: boolean }> {
   const json = (await generateJson([
     { text: "PRODUCT photos (the real jewelry):" },
@@ -109,7 +111,7 @@ export async function checkJewelryMatch(
     { text: "GENERATED photo:" },
     dataUrlToPart(shotDataUrl),
     {
-      text: `Is the jewelry in the GENERATED photo the same design as in the PRODUCT photos? Be strict about silhouette, every line and curve, open versus closed shapes, number of elements, added or missing parts, metal color and thickness. Ignore the person, pose, lighting and background. Answer JSON {"match": true|false, "major": true|false, "problems": "the specific differences, or empty"}. major is true only when someone who owns this piece would say it is a different design (wrong silhouette, added or missing parts, wrong metal color); small differences in angle, light, thickness or tiny details are not major.`,
+      text: `Is the jewelry in the GENERATED photo the same design as in the PRODUCT photos? Be strict about silhouette, every line and curve, open versus closed shapes, number of elements, added or missing parts, metal color and thickness. Ignore the person, pose, lighting and background. Answer JSON {"match": true|false, "major": true|false, "problems": "the specific differences, or empty"}. major is true only when someone who owns this piece would say it is a different design (wrong silhouette, added or missing parts, wrong metal color); small differences in angle, light, thickness or tiny details are not major.${shot ? ` The shot asked for: "${shot}". If it does not name the jewelry and none is visible in the GENERATED photo, answer match true.` : ""}`,
     },
   ])) as { match?: boolean; problems?: string; major?: boolean };
   return { match: json.match !== false, major: json.match === false && json.major !== false, problems: String(json.problems ?? "").slice(0, 400) };

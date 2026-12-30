@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { MAX_HELP_NAME, MAX_HELP_PHOTOS, freeName, nameFromFile } from "@/lib/help-photos";
 
 export type HelpPhoto = { id: string; name: string; file: File };
@@ -113,8 +113,16 @@ export function HelpPhotos({ photos, usedIn, unknown, disabled, onAdd, onRemove,
 }
 
 function Row({ photo, scenes, taken, disabled, onRemove, onRename, onMention }: { photo: HelpPhoto; scenes: number[]; taken: string[]; disabled?: boolean } & Pick<Props, "onRemove" | "onRename" | "onMention">) {
-  const url = useMemo(() => URL.createObjectURL(photo.file), [photo.file]);
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  // The preview link lives exactly as long as its picture is on screen.
+  const preview = useCallback(
+    (img: HTMLImageElement | null) => {
+      if (!img) return;
+      const url = URL.createObjectURL(photo.file);
+      img.src = url;
+      return () => URL.revokeObjectURL(url);
+    },
+    [photo.file],
+  );
   const [draft, setDraft] = useState(photo.name);
 
   function commit() {
@@ -126,7 +134,7 @@ function Row({ photo, scenes, taken, disabled, onRemove, onRename, onMention }: 
   return (
     <li className="flex items-center gap-3">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={url} alt="" className="h-14 w-14 shrink-0 rounded-lg border border-stone-200 object-cover" />
+      <img ref={preview} alt="" className="h-14 w-14 shrink-0 rounded-lg border border-stone-200 object-cover" />
       <div className="min-w-0 flex-1">
         <label className="flex items-center gap-1 text-sm">
           <span className="text-stone-500" aria-hidden>

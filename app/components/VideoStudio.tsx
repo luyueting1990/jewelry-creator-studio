@@ -800,7 +800,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                           {writingMotion ? "Writing…" : "Suggest again (free)"}
                         </button>
                       </div>
-                      <p className="mt-1 text-xs text-stone-600">Each scene is filmed from this text. Change anything you like; the app only adds that your jewelry must stay exactly the same.</p>
+                      <p className="mt-1 text-xs text-stone-600">Each scene is filmed from this text. Change anything you like; the app only adds natural speed, a real-photo look, and that your jewelry must stay exactly the same.</p>
                       <ol className="mt-3 space-y-4">
                         {plan.shots.map((x, i) => (
                           <li key={i} className="text-sm">

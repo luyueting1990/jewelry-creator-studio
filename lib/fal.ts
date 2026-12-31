@@ -187,10 +187,12 @@ export const FAL_IMAGE_MODEL = process.env.FAL_IMAGE_MODEL ?? "fal-ai/nano-banan
 export async function falImage(prompt: string, imageUrls: string[], aspectRatio: string): Promise<string> {
   const key = process.env.FAL_KEY;
   if (!key) throw new Error("FAL_KEY is not set");
-  const res = await fetch(`https://fal.run/${FAL_IMAGE_MODEL}`, {
+  // The "edit" version needs at least one photo; a picture described only in words uses the same model without it.
+  const model = imageUrls.length ? FAL_IMAGE_MODEL : FAL_IMAGE_MODEL.replace(/\/edit$/, "");
+  const res = await fetch(`https://fal.run/${model}`, {
     method: "POST",
     headers: { Authorization: `Key ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt, image_urls: imageUrls, aspect_ratio: aspectRatio, num_images: 1, output_format: "png", resolution: "1K" }),
+    body: JSON.stringify({ prompt, ...(imageUrls.length ? { image_urls: imageUrls } : {}), aspect_ratio: aspectRatio, num_images: 1, output_format: "png", resolution: "1K" }),
   });
   const json = (await res.json().catch(() => ({}))) as { images?: { url?: string }[]; detail?: unknown };
   if (!res.ok) throw new Error(`fal image error ${res.status}: ${typeof json.detail === "string" ? json.detail : JSON.stringify(json.detail ?? "")}`.slice(0, 300));

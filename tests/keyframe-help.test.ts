@@ -177,3 +177,22 @@ describe("changing one thing in a picture", () => {
     expect((await ask({ now: pic("now.jpg", "NOWPIC") })).text).not.toContain(b64("NOWPIC"));
   });
 });
+
+describe("a video that starts from the user's own picture", () => {
+  const open = async (pass?: string) => {
+    sent.charged = [];
+    sent.parts = [];
+    const form = new FormData();
+    form.set("open", "1");
+    if (pass) form.set("pass", pass);
+    const res = await POST(new Request("http://x/api", { method: "POST", body: form }));
+    return { status: res.status, json: await res.json() };
+  };
+  it("is paid for once, makes no picture and gives a receipt", async () => {
+    expect(await open()).toEqual({ status: 200, json: { pass: "p" } });
+    expect(sent.charged).toEqual([3]);
+    expect(sent.parts).toEqual([]);
+    expect((await open("p")).json).toEqual({ pass: "p" });
+    expect(sent.charged).toEqual([]);
+  });
+});

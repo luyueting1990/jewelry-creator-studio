@@ -15,6 +15,7 @@ import { MAX_MOTION, plainMotion } from "@/lib/motion-prompt";
 import { mentions, plainText, renameMentions, unknownMentions } from "@/lib/help-photos";
 import { HelpPhotos, type HelpPhoto } from "./HelpPhotos";
 import { ColorVibe, type PickedVibe } from "./ColorVibe";
+import { OwnPictures, type OwnPicture, type PictureSlot } from "./OwnPictures";
 import { STRENGTHS, cubeFile, vibeChange, vibeWords } from "@/lib/color-vibe";
 import { readColors, type Stretch } from "@/lib/read-colors";
 import { filmTimes, type Problem } from "@/lib/one-run";
@@ -137,6 +138,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   useEffect(() => setNotes(readNotes()), []);
   // Optional reference photos (a place, a flower, a prop), used only in the scenes that mention them.
   const [helpPhotos, setHelpPhotos] = useState<HelpPhoto[]>([]);
+  // Pictures the user already has, by place: "0" is the start of scene 1, "1-middle" and "1-after" the change in scene 2.
+  const [own, setOwn] = useState<Record<string, OwnPicture>>({});
   // Optional second video or photo: only its light and colors are given to the finished video.
   const [vibe, setVibe] = useState<PickedVibe | null>(null);
   // The scenes tapped under "Something wrong?"; empty means the text says it, or the app finds it.
@@ -159,14 +162,24 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     }
     return shootRef.current;
   }
-  /** Saves one still or clip into the current shoot, quietly (signed-out users simply skip it). */
+  const savedVersions = useRef<Record<number, number>>({});
+  /** Saves one still or clip into the current shoot, quietly (signed-out users simply skip it). A remade picture is a new version, so the old one stays. */
   function keep(slot: number, item: { blob?: Blob | null; url?: string }, revision?: string) {
+    const version = (savedVersions.current[slot] = (savedVersions.current[slot] ?? 0) + 1);
     void (async () => {
       const id = await currentShoot();
       if (!id) return;
       const blob = item.blob ?? (item.url ? await fetch(item.url).then((r) => r.blob()) : null);
-      if (blob) await saveShot(id, { blob, slot, version: 1, revision });
+      if (blob) await saveShot(id, { blob, slot, version, revision });
     })().catch((e) => console.warn("Couldn't save to My shoots:", e));
+  }
+
+  /** Every picture is saved the moment it exists, also the halfway and finished ones: they are paid for, and a tab can close at any time. */
+  function keepPicture(i: number, picture: { blob: Blob | null }, stage?: Stage) {
+    if (!picture.blob) return;
+    if (stage === "middle") keep(50 + i * 2, picture, `Scene ${i + 1}, halfway`);
+    else if (stage === "after") keep(51 + i * 2, picture, `Scene ${i + 1}, end`);
+    else keep(i + 1, picture, `Scene ${i + 1}`);
   }
 
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
@@ -442,6 +455,13 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     }
   }
 
+  const pictureSlots: PictureSlot[] = sceneTexts.flatMap((t, i) => [
+    { key: String(i), label: `Scene ${i + 1}`, text: plainText(t) },
+    ...(findChange(plainText(t)) ? [{ key: `${i}-middle`, label: `Scene ${i + 1}, halfway`, text: "The change is half done" }, { key: `${i}-after`, label: `Scene ${i + 1}, end`, text: "The change is finished" }] : []),
+  ]);
+  const ownBox = (
+    <OwnPictures slots={pictureSlots} own={own} disabled={reading || Boolean(cutting) || Boolean(changing) || generate !== "" || Boolean(stills?.some((s) => s.busy))} onPick={pickOwn} />
+  );
   const colorBox = (
     <ColorVibe vibe={vibe} disabled={Boolean(cutting)} onChange={setVibe} />
   );
@@ -545,7 +565,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     try {
       const [mid, end] = await Promise.all(
         (["middle", "after"] as const).map(async (stage) => {
+          const mine = own[`${i}-${stage}`];
+          if (mine && !fix) return { ...mine, warning: "" };
           const { still } = await requestStill(i, null, currentPass, undefined, start.blob!, { stage, fix, prompt });
+          keepPicture(i, still, stage);
           return { image: still.image!, blob: still.blob!, warning: still.warning };
         }),
       );
@@ -571,10 +594,41 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     }
   }
 
+  /** A video that starts from the user's own picture is paid for like any other, before the AI makes the missing ones. */
+  async function startVideo(): Promise<string> {
+    const form = new FormData();
+    form.set("open", "1");
+    if (pass) form.set("pass", pass);
+    const res = await fetch("/api/video/keyframe", { method: "POST", body: form });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error);
+    return json.pass || pass;
+  }
+
+  /** The user picked or removed a picture of their own. Before the pictures are made it only waits; after, it goes straight in. */
+  function pickOwn(key: string, picture: OwnPicture | null) {
+    setOwn((all) => {
+      const rest = Object.fromEntries(Object.entries(all).filter(([k]) => k !== key));
+      return picture ? { ...rest, [key]: picture } : rest;
+    });
+    if (!picture || !stills) return;
+    const [i, stage] = [Number(key.split("-")[0]), key.split("-")[1]];
+    if (!stills[i]) return;
+    const put = (s: Still) => setStills((all) => all && all.map((x, j) => (j === i ? s : x)));
+    if (stage === "middle") put({ ...stills[i], mid: picture, error: undefined });
+    else if (stage === "after") put({ ...stills[i], end: picture, warning: "", error: undefined });
+    else {
+      const start: Still = { image: picture.image, blob: picture.blob, warning: "", busy: true };
+      put(start);
+      void withEnd(i, start, pass).then((done) => put({ ...done, busy: false }));
+    }
+  }
+
   /** Makes every shot's start and end stills; false if it couldn't start (for example, not signed in). */
   async function makeStills(): Promise<boolean> {
     if (!plan) return false;
     shootRef.current = null; // a fresh set of stills is a new shoot
+    savedVersions.current = {};
     setError("");
     const n = plan.shots.length;
     setStills(Array.from({ length: n }, () => ({ image: null, blob: null, warning: "", busy: true })));
@@ -585,9 +639,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       const texts = plan.shots.map((x) => plainText(x.prompt));
       const handOnly = (j: number) => nobodyIn(texts[j]);
       const a = Math.max(0, plan.shots.findIndex((_, j) => !handOnly(j)));
-      const first = await requestStill(a, null, pass);
+      const mine = (j: number): Still | null => (own[j] ? { image: own[j].image, blob: own[j].blob, warning: "", busy: false } : null);
+      const first = own[a] ? { still: mine(a)!, pass: await startVideo() } : await requestStill(a, null, pass);
       setPass(first.pass);
-      keep(a + 1, first.still);
+      if (!own[a]) keepPicture(a, first.still);
       window.dispatchEvent(new Event("jcs-credits-changed"));
       setStills((all) => all && all.map((s, j) => (j === a ? { ...first.still, busy: true } : s)));
       // Shots that share a frame are drawn from each other's still, so everything else stays identical across the cut.
@@ -610,9 +665,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
             const k = sameAs(i);
             // Never wait on a shot that waits on this one.
             const same = k >= 0 && k !== i && k < made.length && sameAs(k) !== i ? ((await (k < i ? finals[k] : made[k])) ?? undefined) : undefined;
-            const r = await requestStill(i, first.still.blob, first.pass, undefined, same);
+            const r = own[i] ? { still: mine(i)! } : await requestStill(i, first.still.blob, first.pass, undefined, same);
             resolve(r.still.blob);
-            keep(i + 1, r.still);
+            if (!own[i]) keepPicture(i, r.still);
             setStills((all) => all && all.map((s, j) => (j === i ? { ...r.still, busy: true } : s)));
             const done = await withEnd(i, r.still, first.pass);
             ended[i]?.(done.end?.blob ?? done.blob);
@@ -645,7 +700,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       const same = k < 0 ? undefined : ((k < i ? stills[k]?.end?.blob : undefined) ?? stills[k]?.blob ?? undefined);
       const r = await requestStill(i, anchor, pass, undefined, same);
       setPass(r.pass);
-      keep(i + 1, r.still);
+      keepPicture(i, r.still);
       setStills((all) => all && all.map((s, j) => (j === i ? { ...r.still, busy: true } : s)));
       const done = await withEnd(i, r.still, r.pass);
       setStills((all) => all && all.map((s, j) => (j === i ? done : s)));
@@ -699,7 +754,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                 ? await requestStill(c.i, anchorFor(c.i), pass, undefined, undefined, { prompt: c.prompt, fix: note })
                 : await requestStill(c.i, null, pass, undefined, undefined, { prompt: c.prompt, fix: note, now: was.blob! });
             setPass(made.pass);
-            keep(c.i + 1, made.still);
+            keepPicture(c.i, made.still);
             still = { ...made.still, mid: was.mid, end: was.end };
             setStills((all) => all && all.map((s, j) => (j === c.i ? { ...still, busy: true } : s)));
           }
@@ -708,6 +763,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
             const need = ([["middle", c.halfway || !was.mid], ["after", c.end || !was.end]] as const).filter(([, yes]) => yes).map(([stage]) => stage);
             const made = await Promise.all(need.map(async (stage) => (await requestStill(c.i, null, pass, undefined, still.blob!, { stage, fix: c.start ? undefined : note, prompt: c.prompt })).still));
             need.forEach((stage, n) => {
+              keepPicture(c.i, made[n], stage);
               const picture = { image: made[n].image!, blob: made[n].blob! };
               still = stage === "middle" ? { ...still, mid: picture } : { ...still, end: picture, warning: still.warning || made[n].warning };
             });
@@ -1176,6 +1232,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
             ) : null;
           })}
           {helpBox}
+          {ownBox}
           {!versions.some((v) => v.cut) && colorBox}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
@@ -1302,6 +1359,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                 ))}
               </ol>
               {imageFirst && helpBox}
+              {imageFirst && ownBox}
               {imageFirst && !versions.some((v) => v.cut) && colorBox}
               </>)}
               {imageFirst ? (

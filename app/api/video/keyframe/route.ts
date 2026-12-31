@@ -38,6 +38,14 @@ export async function POST(request: Request) {
   if (!hasGeminiKey()) return Response.json({ error: "Video is not set up yet." }, { status: 503 });
 
   const form = await request.formData();
+  // A video whose first picture is the user's own: it is paid for here, and the receipt covers the pictures the AI still makes.
+  if (form.get("open") === "1") {
+    const uid = await currentUserId();
+    const old = String(form.get("pass") ?? "");
+    if (uid && checkVideoPass(uid, old)) return Response.json({ pass: old });
+    const refused = await chargeCredits(VIDEO_SHOOTS, "video");
+    return refused ?? Response.json({ pass: uid ? videoPass(uid) : "" });
+  }
   const types = z.array(JewelryTypeSchema).min(1).max(MAX_PIECES).safeParse(JSON.parse(String(form.get("types") ?? "[]")));
   if (!types.success) return Response.json({ error: "Add at least one piece." }, { status: 400 });
   const brief = BriefSchema.safeParse(JSON.parse(String(form.get("brief") ?? "null")));

@@ -127,7 +127,7 @@ export default function Library() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={x.url} alt={`Shot ${x.slot + 1}, version ${x.version}`} className="aspect-[4/5] w-full rounded-lg object-cover" />
                     <span className="mt-1 block text-xs text-stone-500">
-                      {s.shots.some((y) => y.path.endsWith(".mp4")) ? `Still ${x.slot}` : `Shot ${x.slot + 1} · v${x.version}`}
+                      {x.revision?.startsWith("Scene ") ? `${x.revision}${x.version > 1 ? ` · v${x.version}` : ""}` : s.shots.some((y) => y.path.endsWith(".mp4")) ? `Still ${x.slot}` : `Shot ${x.slot + 1} · v${x.version}`}
                     </span>
                     <button
                       type="button"

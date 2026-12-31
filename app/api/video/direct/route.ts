@@ -7,6 +7,7 @@ import { hasFalKey, submitReferenceVideo } from "@/lib/fal";
 import { MOTIONS, cameraLine } from "@/lib/motion";
 import { directVideo } from "@/lib/director";
 import { checkShootPass, shootPass } from "@/lib/pass";
+import { WORN } from "@/lib/worn";
 import { z } from "zod";
 
 // The video is made inside this request.
@@ -161,12 +162,6 @@ export async function POST(request: Request) {
       }
       const tags = elementUrls.map((_, i) => `@Element${i + 1}`).join(" and ");
       // Say what each piece is and where it is worn, or the video may wear an earring as a pendant.
-      const WORN: Record<string, string> = {
-        earring: "an earring hanging from her earlobe",
-        ring: "a ring on her finger",
-        bracelet: "a bracelet on her wrist",
-        necklace: "a necklace around her neck",
-      };
       const worn = elementUrls
         .map((_, i) => `@Element${i + 1} is ${noModel ? `a ${elementTypes[i]}` : WORN[elementTypes[i]] ?? `a ${elementTypes[i]}`}`)
         .join("; ");

@@ -14,7 +14,12 @@ export function hasGeminiKey(): boolean {
 
 export type Part =
   | { text: string }
-  | { inline_data: { mime_type: string; data: string } };
+  | { inline_data: { mime_type: string; data: string }; /** How many pictures per second Gemini looks at; it uses 1 when this is left out. */ video_metadata?: { fps: number } };
+
+/** Pictures per second for reading a short video closely: quick cuts and camera shakes are lost at Gemini's usual 1. */
+export function videoFps(seconds: number): number {
+  return Math.min(12, Math.max(2, Math.round(240 / Math.max(1, seconds))));
+}
 
 type GeminiResponse = {
   candidates?: {
@@ -75,6 +80,11 @@ export async function generateJson(parts: Part[], opts: { model?: string; temper
   try {
     json = await call(opts.model ?? TEXT_MODEL, parts, config);
   } catch (err) {
+    // A model that can't take a frame rate still reads the video at its own pace.
+    if (parts.some((p) => "video_metadata" in p) && /video_?metadata|fps|frame rate|processing mode/i.test(err instanceof Error ? err.message : "")) {
+      console.warn("generateJson: reading without a frame rate:", err);
+      return generateJson(parts.map((p) => ("inline_data" in p ? { inline_data: p.inline_data } : p)), opts);
+    }
     if (!opts.model || opts.model === TEXT_MODEL) throw err;
     console.warn(`generateJson: ${opts.model} failed, using ${TEXT_MODEL}:`, err);
     json = await call(TEXT_MODEL, parts, config);
@@ -195,7 +205,7 @@ export function dataUrlToPart(url: string): Part {
 }
 
 /** Converts an uploaded File into an inline part Gemini can read. */
-export async function fileToPart(file: File): Promise<Part> {
+export async function fileToPart(file: File, fps?: number): Promise<Part> {
   const data = Buffer.from(await file.arrayBuffer()).toString("base64");
-  return { inline_data: { mime_type: file.type || "application/octet-stream", data } };
+  return { inline_data: { mime_type: file.type || "application/octet-stream", data }, ...(fps ? { video_metadata: { fps } } : {}) };
 }

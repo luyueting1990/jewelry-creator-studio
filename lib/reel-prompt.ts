@@ -11,7 +11,7 @@ export function parseReelPrompt(text: string): PromptShot[] {
     if (m) {
       const start = Number(m[1]);
       const end = Number(m[2]);
-      if (end > start) shots.push({ start, seconds: Math.round((end - start) * 10) / 10, prompt: m[3].trim() });
+      if (end > start) shots.push({ start, seconds: Math.round((end - start) * 100) / 100, prompt: m[3].trim() });
     } else if (shots.length) {
       shots[shots.length - 1].prompt += ` ${line}`;
     }

@@ -1,36 +1,31 @@
 import { checkLimit } from "@/lib/limits";
 import { JewelryTypeSchema, listPieces } from "@/lib/brief";
-import { VIDEO_MODEL, fileToPart, generateJson, hasGeminiKey } from "@/lib/gemini";
+import { VIDEO_MODEL, fileToPart, generateJson, hasGeminiKey, videoFps, type Part } from "@/lib/gemini";
+import { Measured, Plans, checkQuestion, readQuestion, snap, toPrompt } from "@/lib/reel-reading";
 import { z } from "zod";
 
-export const maxDuration = 120;
+export const maxDuration = 180;
 
 const MAX_BYTES = 4_500_000; // Vercel request limit; the browser shrinks bigger videos first
-
-const Line = z.object({ start: z.coerce.number().min(0), end: z.coerce.number().positive(), action: z.string().min(2) });
-const Plans = z.object({ shotForShot: z.array(Line).min(1), hook: z.array(Line).min(1) });
-
-/** Turns lines into the editable prompt text: one "0–1.5s: action" line per shot. */
-function toPrompt(lines: z.infer<typeof Line>[]): string {
-  return lines
-    .slice(0, 6)
-    .filter((l) => l.end > l.start && l.start < 10)
-    .map((l) => `${t(l.start)}–${t(Math.min(l.end, 10))}s: ${l.action.trim().slice(0, 160)}`)
-    .join("\n");
-}
 
 const OPTION_LABELS = {
   shotForShot: { id: "shotForShot", label: "Shot for shot", hint: "Every beat of the Reel, in order" },
   hook: { id: "hook", label: "Short hook", hint: "The opening trick, the reveal, a move, a close-up" },
 } as const;
 
-/** "1.5" stays "1.5", "3.0" becomes "3". */
-const t = (n: number) => String(Math.round(n * 10) / 10);
+function readJson(form: FormData, key: string): unknown {
+  try {
+    return JSON.parse(String(form.get(key) ?? "null"));
+  } catch {
+    return null;
+  }
+}
 
 /**
- * POST (form: reference video, types, noModel, modelDescription) → { options: [{ id, label, hint, prompt }] }:
+ * POST (form: reference video, types, noModel, modelDescription, measured?, strip*, notes?) → { options: [{ id, label, hint, prompt }] }:
  * the uploaded Reel read into prompt options the user picks from and edits, one line per shot ("0–1.5s: action").
- * Nothing is generated or charged here; the user edits the prompt and the video is made from their version.
+ * The browser measures the cuts and camera; the AI reads the pictures at many frames per second, then checks its own
+ * plan against the Reel. Nothing is generated or charged here.
  */
 export async function POST(request: Request) {
   const limited = checkLimit(request, "brief");
@@ -41,11 +36,14 @@ export async function POST(request: Request) {
     return Response.json({ error: "Upload the Reel as a video file first." }, { status: 400 });
   }
   if (reference.size > MAX_BYTES) return Response.json({ error: "The Reel is too big to upload. Remove it and add it again so the app can shrink it." }, { status: 413 });
-  const types = z.array(JewelryTypeSchema).min(1).max(10).catch(["earring"]).parse(JSON.parse(String(form.get("types") ?? "[]")));
+  const types = z.array(JewelryTypeSchema).min(1).max(10).catch(["earring"]).parse(readJson(form, "types"));
   const noModel = form.get("noModel") === "1";
   const model = String(form.get("modelDescription") ?? "").trim().slice(0, 500);
   const pieces = listPieces(types.map((type) => ({ type })));
   const one = types.length === 1 ? types[0] : "jewelry";
+  const found = Measured.safeParse(readJson(form, "measured"));
+  const measured = found.success ? found.data : null;
+  const notes = z.array(z.string().max(200)).max(8).catch([]).parse(readJson(form, "notes"));
 
   if (!hasGeminiKey()) {
     const hook = `0–1.5s: A hand holds the ${one} up to the camera.\n1.5–3s: Hard cut: the model appears wearing the ${one}.\n3–5s: She flips her hair and the ${one} swings.\n5–8s: Ends on a close-up of the ${one}.`;
@@ -53,26 +51,23 @@ export async function POST(request: Request) {
   }
 
   try {
-    const raw = await generateJson(
-      [
-        await fileToPart(reference),
-        {
-          text: `Watch this whole Reel carefully, frame by frame, with its real timestamps.
-Step 1 (for yourself): note exactly what is on screen in each beat and when each cut lands: what is in frame, what a hand does, who appears, what they do (turn, flip hair, walk), the camera move, and how the video ENDS (for example a close-up). Describe only what you actually see. Do not assume a format, do not add beats that are not there, do not merge or skip beats.
-Step 2: rewrite those same beats for a jewelry brand, keeping the timing, order, cuts and camera exactly. The item the Reel features becomes the brand's ${pieces}; call it "the ${one}" and never describe how it looks. ${noModel ? "There is no person: keep hands only if the Reel has them." : `The person in the Reel becomes the brand's model${model ? ` (${model})` : ""}; she wears the ${one} whenever she is on screen.`}
-Write TWO plans for an 8-second Reel (cap at 10 seconds), each one line per shot with real start and end seconds:
-- "shotForShot": the Reel's beats as they are, at most 6 lines.
-- "hook": a short version for selling the ${one}, 3 or 4 lines: keep the Reel's opening trick and its first reveal, then one moment where she moves so the ${one} swings or catches the light, and end on a close-up of the ${one}${noModel ? "" : " on her"}.
-Say whose hand it is whenever a hand appears. Each action is one short sentence under 110 characters. Start an action with "Hard cut:" when the shot begins with a hard cut.
-Return JSON {"shotForShot": [{"start": 0, "end": 1.5, "action": "A hand holds the ${one} up to the camera."}], "hook": [ ...same shape ]}.`,
-        },
-      ],
-      { model: VIDEO_MODEL, temperature: 0.1 },
-    );
-    const plans = Plans.parse(raw);
+    const strips = form.getAll("strip").filter((f): f is File => f instanceof File && f.type.startsWith("image/")).slice(0, 14);
+    const seen: Part[] = [await fileToPart(reference, videoFps(measured?.seconds ?? 15))];
+    for (const [i, strip] of strips.entries()) seen.push({ text: `Shot ${i + 1}, first, middle and last moment:` }, await fileToPart(strip));
+    const ask = { one, pieces, noModel, model, measured, notes };
+
+    const draft = Plans.parse(await generateJson([...seen, { text: readQuestion(ask) }], { model: VIDEO_MODEL, temperature: 0.1 }));
+    // The check can only improve the draft: if it fails, the draft is still a good reading.
+    const plans = await generateJson([...seen, { text: checkQuestion(draft, ask) }], { model: VIDEO_MODEL, temperature: 0 })
+      .then((json) => Plans.parse(json))
+      .catch((err) => {
+        console.warn("reel check skipped:", err instanceof Error ? err.message : err);
+        return draft;
+      });
+
     const options = [
-      { ...OPTION_LABELS.shotForShot, prompt: toPrompt(plans.shotForShot) },
-      { ...OPTION_LABELS.hook, prompt: toPrompt(plans.hook) },
+      { ...OPTION_LABELS.shotForShot, prompt: toPrompt(snap(plans.shotForShot, measured)) },
+      { ...OPTION_LABELS.hook, prompt: toPrompt(snap(plans.hook, measured)) },
     ].filter((o) => o.prompt);
     if (!options.length) throw new Error("No shots found in the Reel.");
     return Response.json({ options });
@@ -80,4 +75,3 @@ Return JSON {"shotForShot": [{"start": 0, "end": 1.5, "action": "A hand holds th
     return Response.json({ error: `Couldn't read the Reel: ${err instanceof Error ? err.message : "unknown error"}` }, { status: 502 });
   }
 }
-

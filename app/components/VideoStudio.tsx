@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { hasVideoReference, type Brief, type JewelryType } from "@/lib/brief";
-import { cutClips, exportVideo, type Resolution } from "@/lib/export-video";
+import { exportVideo, joinShots, type Resolution } from "@/lib/export-video";
 import { LOOKS } from "@/lib/looks";
 import { createShoot, saveShot } from "@/lib/library";
 import { PhotoPicker } from "./PhotoPicker";
@@ -14,9 +14,13 @@ import { parseReelPrompt } from "@/lib/reel-prompt";
 import { MAX_MOTION, plainMotion } from "@/lib/motion-prompt";
 import { mentions, plainText, renameMentions, unknownMentions } from "@/lib/help-photos";
 import { HelpPhotos, type HelpPhoto } from "./HelpPhotos";
+import { filmTimes, type Problem } from "@/lib/one-run";
+import { movesForPlan, shotStarts, type ReelMeasure } from "@/lib/reel-motion";
+import { addNote, readNotes, saveNotes } from "@/lib/reel-notes";
+import { measureVideo, watchReel } from "@/lib/watch-reel";
 import { deleteOwnFormat, formatsFor, readOwnFormats, saveOwnFormat, type Format } from "@/lib/formats";
 
-type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string; concept?: string };
+type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string; concept?: string; /** Length in seconds, when it follows a Reel's own timing. */ length?: number; /** What the check still sees after its own fix. */ note?: string };
 
 type Props = {
   /** The shot to animate, or null in video mode (made straight from the jewelry photos). */
@@ -51,17 +55,17 @@ type Still = {
 };
 
 /** Shrinks a still to a ~1080-wide JPEG so it fits in requests. */
-async function toJpeg(dataUrl: string): Promise<{ url: string; blob: Blob }> {
+async function toJpeg(dataUrl: string, width = 1080, quality = 0.9): Promise<{ url: string; blob: Blob }> {
   const img = new Image();
   img.src = dataUrl;
   await img.decode();
-  const scale = Math.min(1, 1080 / img.naturalWidth);
+  const scale = Math.min(1, width / img.naturalWidth);
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(img.naturalWidth * scale);
   canvas.height = Math.round(img.naturalHeight * scale);
   canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise<Blob>((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error("Couldn't read the still"))), "image/jpeg", 0.9));
-  return { url: canvas.toDataURL("image/jpeg", 0.9), blob };
+  const blob = await new Promise<Blob>((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error("Couldn't read the still"))), "image/jpeg", quality));
+  return { url: canvas.toDataURL("image/jpeg", quality), blob };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -111,6 +115,13 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const [reading, setReading] = useState(false);
   const [generate, setGenerate] = useState<"" | "stills" | "film">("");
   const [writingMotion, setWritingMotion] = useState(false);
+  // What the browser measured in the Reel: its real cuts and how the camera moves around them.
+  const [measured, setMeasured] = useState<ReelMeasure | null>(null);
+  const [readStep, setReadStep] = useState("");
+  // "Make my video" goes straight from the prompt to the finished film; the other button stops at the pictures.
+  const [straight, setStraight] = useState(false);
+  const [notes, setNotes] = useState<string[]>([]);
+  useEffect(() => setNotes(readNotes()), []);
   // Optional reference photos (a place, a flower, a prop), used only in the scenes that mention them.
   const [helpPhotos, setHelpPhotos] = useState<HelpPhoto[]>([]);
   const promptBox = useRef<HTMLTextAreaElement | null>(null);
@@ -171,6 +182,22 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     setError("");
     try {
       const form = new FormData();
+      // The browser measures the cuts and camera itself; if it can't, the AI still reads the video.
+      setReadStep("Measuring the cuts and camera…");
+      const watched = await watchReel(reference, (p) => setReadStep(`Measuring the cuts and camera… ${Math.round(p * 100)}%`)).catch((e) => {
+        console.warn("Couldn't measure the Reel:", e);
+        return null;
+      });
+      setMeasured(watched?.measure ?? null);
+      if (watched) {
+        const { seconds: long, cuts } = watched.measure;
+        form.set("measured", JSON.stringify({ seconds: long, cuts: cuts.map((c) => ({ time: c.time, sway: Math.min(1, Math.max(0, ...c.path.map((q) => Math.hypot(q.x, q.y)))) })) }));
+        // The strips help the reading, but never at the cost of an upload that is too big.
+        const room = 4_400_000 - reference.size;
+        if (watched.strips.reduce((n, b) => n + b.size, 0) < room) watched.strips.forEach((b, i) => form.append("strip", b, `shot-${i + 1}.jpg`));
+      }
+      if (notes.length) form.set("notes", JSON.stringify(notes));
+      setReadStep("Reading the Reel, then checking the plan against it… (about 40 seconds)");
       form.set("reference", reference);
       form.set("types", JSON.stringify(types));
       form.set("noModel", noModel ? "1" : "");
@@ -186,6 +213,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       setError(e instanceof Error ? e.message : "Couldn't read the Reel.");
     } finally {
       setReading(false);
+      setReadStep("");
     }
   }
 
@@ -198,7 +226,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   }
 
   /** The user confirmed their prompt: make the video from exactly these lines. */
-  function generateFromPrompt() {
+  function generateFromPrompt(film: boolean) {
     const shots = parseReelPrompt(reelPrompt);
     if (!shots.length) {
       setError('Write one line per shot with its timing, like "0–1.5s: a hand holds the earring up to the camera".');
@@ -206,6 +234,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     }
     setError("");
     setStills(null);
+    setStraight(film);
     setPlan({ concept: "Made from your Reel prompt", shots: shots.map(({ prompt, seconds }) => ({ prompt, seconds })), exact: true });
     setGenerate("stills");
   }
@@ -224,11 +253,19 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         if (!ok) setGenerate(""); // e.g. not signed in: free the Generate button again
       });
     } else if (generate === "film" && stills && stills.every((s) => !s.busy)) {
-      setGenerate("");
-      if (!stills.every((s) => s.image)) setError("Some stills failed. Press Redo on them before filming.");
+      if (!stills.every((s) => s.image)) {
+        setGenerate("");
+        setError("Some pictures failed. Press Redo on them before filming.");
+      } else if (!straight) setGenerate("");
+      else if (!writingMotion) {
+        // The movement texts are ready too: film without another stop.
+        setGenerate("");
+        setStraight(false);
+        void filmInOne([]);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generate, plan, stills]);
+  }, [generate, plan, stills, writingMotion]);
 
   /** Free step: the AI writes the mini movie's idea and shots, which the user can edit before filming. */
   async function makePlan() {
@@ -407,6 +444,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   /** Makes the end frame for shot i from its approved start, then stores both. */
   async function withEnd(i: number, start: Still, currentPass: string): Promise<Still> {
     if (!start.blob) return start;
+    // A Reel is filmed in one go from its start pictures, so no end pictures are needed (or paid for).
+    if (plan?.exact) return { ...start, busy: false };
     // A close-up's start is the brand's real photo, edited; a drawn end frame would redraw the earring, so it animates from the start alone.
     if (/close[- ]?up|macro|on her ear|ear fills|fill(s)? the frame/i.test(plan?.shots[i]?.prompt ?? "")) return { ...start, busy: false };
     try {
@@ -493,7 +532,115 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     }
   }
 
+  /** Small pictures of the real jewelry, for filming and for the check (clean cut-outs when there are any). */
+  async function productPictures(): Promise<string[]> {
+    if (!directForm) return [];
+    const form = directForm();
+    const files = types.flatMap((_, i) => {
+      const all = form.getAll(`product${i}`).filter((f): f is File => f instanceof File && f.type.startsWith("image/"));
+      const clean = all.filter((f) => f.name.includes("-clean"));
+      return (clean.length ? clean : all).slice(0, types.length > 1 ? 1 : 2);
+    });
+    return Promise.all(
+      files.slice(0, 4).map(async (f) => {
+        const url = URL.createObjectURL(f);
+        try {
+          return (await toJpeg(url, 640, 0.85)).url;
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }),
+    );
+  }
+
+  async function filmed(id: string): Promise<string> {
+    for (;;) {
+      await sleep(5000);
+      const st = await fetch(`/api/video/${encodeURIComponent(id)}`).then((r) => r.json());
+      if (st.status === "done" && st.url) return st.url as string;
+      if (st.status !== "processing") throw new Error(st.error || "The film failed");
+    }
+  }
+
+  /**
+   * Films the whole Reel in one go, so the light and the woman are the same in every shot. A second AI checks the film
+   * and, if something is clearly wrong, it is filmed once more with that fixed. Then every shot is trimmed to its exact
+   * length and the Reel's own camera movement is put back on the cuts.
+   */
+  async function filmInOne(fixes: string[]) {
+    if (!plan || !stills || stills.some((s) => !s.image)) return;
+    setError("");
+    setDownload(null);
+    setCutting("Filming your whole video in one go… about 4 minutes, keep this page open");
+    let local = "";
+    try {
+      const shots = plan.shots.map((x) => ({ prompt: plainText(x.prompt).slice(0, 600), motion: plainText(x.motion?.trim() || plainMotion(x.prompt)).slice(0, 900), seconds: x.seconds }));
+      const pictures = await Promise.all(stills.map(async (s) => (await toJpeg(s.image!, 720, 0.85)).url));
+      const products = await productPictures();
+      const moves = movesForPlan(shots.map((x) => x.seconds), measured);
+      const post = async (path: string, body: object) => {
+        const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error);
+        return json;
+      };
+      let best: { url: string; serious: Problem[] } | null = null;
+      let wanted = fixes;
+      for (let round = 0; round < 2; round++) {
+        const { id } = await post("/api/video/film", { stills: pictures, products, shots, types, noModel, steady: moves.some((m) => m.length > 0), fixes: wanted, pass });
+        const url = await filmed(id);
+        keep(20 + round, { url }, `Film ${round + 1}`);
+        setCutting("Checking the video against your plan and your jewelry…");
+        const { problems = [] } = (await post("/api/video/check-film", { id, products, shots, types, noModel }).catch(() => ({}))) as { problems?: Problem[] };
+        const serious = problems.filter((p) => p.serious);
+        if (!best || serious.length < best.serious.length) best = { url, serious };
+        if (!serious.length) break;
+        if (round === 0) {
+          wanted = [...fixes, ...serious.map((p) => `Shot ${p.shot}: ${p.fix}`.slice(0, 300))].slice(0, 8);
+          setCutting(`The check found a problem (${serious[0].what.slice(0, 80)}). Fixing it and filming once more…`);
+        }
+      }
+      setCutting("Cutting it to your Reel's exact timing…");
+      const film = await fetch(best!.url).then((r) => r.blob());
+      local = URL.createObjectURL(film);
+      const found = await measureVideo(film);
+      const from = shotStarts(filmTimes(shots).starts, found);
+      const pieces = shots.map((x, i) => ({ url: local, from: from[i], seconds: Math.max(0.3, Math.min(x.seconds, (from[i + 1] ?? found.seconds) - from[i] - 0.04)) }));
+      const blob = await joinShots(pieces, { moves, onProgress: (p) => setCutting(`Cutting it to your Reel's exact timing… ${Math.round(p * 100)}%`) });
+      void saveReel(blob, stills);
+      const v: Version = {
+        id: `movie-${Date.now()}`,
+        status: "done",
+        url: URL.createObjectURL(blob),
+        demo: false,
+        concept: plan.concept,
+        length: pieces.reduce((n, x) => n + x.seconds, 0),
+        revision: fixes.length ? fixes[0] : undefined,
+        note: best!.serious.length ? best!.serious.map((p) => p.what).join(" ") : undefined,
+      };
+      setVersions((all) => {
+        setView(all.length);
+        return [...all, v];
+      });
+      setRevision("");
+    } catch (e) {
+      setError(`Couldn't make the video: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      if (local) URL.revokeObjectURL(local);
+      setCutting("");
+    }
+  }
+
+  /** The user says what is wrong: it is fixed now and remembered for their next Reels. */
+  function fixAndRemember() {
+    const note = revision.trim();
+    if (!note) return;
+    setNotes(saveNotes(addNote(notes, note)));
+    void filmInOne([note]);
+  }
+
   async function animate() {
+    if (plan?.exact) return filmInOne([]);
     if (!plan || !stills || stills.some((s) => !s.image)) return;
     setError("");
     setDownload(null);
@@ -525,7 +672,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       setCutting("Cutting the shots together…");
       const total = plan.shots.reduce((n, x) => n + x.seconds, 0) || seconds;
       const lens = plan.shots.map((x) => Math.min(5, Math.max(0.5, plan.exact ? x.seconds : (x.seconds * seconds) / total)));
-      const blob = await cutClips(urls, lens, (p) => setCutting(`Cutting the shots together… ${Math.round(p * 100)}%`));
+      const blob = await joinShots(
+        urls.map((url, i) => ({ url, seconds: lens[i] })),
+        { onProgress: (p) => setCutting(`Cutting the shots together… ${Math.round(p * 100)}%`) },
+      );
       const movieUrl = URL.createObjectURL(blob);
       void saveReel(blob, stills);
       const v: Version = { id: `movie-${Date.now()}`, status: "done", url: movieUrl, demo: false, concept: plan.concept };
@@ -572,7 +722,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     try {
       const blob = await exportVideo(current.url, {
         resolution,
-        seconds,
+        seconds: current.length ?? seconds,
         music: musicMode === "none" ? null : track[0] ?? null,
         musicStart,
         onProgress: (p) => setExporting(Math.round(p * 100)),
@@ -632,7 +782,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         <div className="mt-5 rounded-2xl border border-black/10 bg-stone-50 p-4">
           <p className="text-xs uppercase tracking-wide text-stone-500">{hasReel ? "Video prompt from your Reel" : "Video prompt"}</p>
           <p className="mt-1 text-xs text-stone-600">
-            One line per shot: timing, then what happens. Pick a plan, fix anything you like. Step 1 of 2: confirm the prompt. Step 2: check the pictures and how each scene moves, before anything is filmed.
+            One line per shot: timing, then what happens. The app already checked it against your Reel, so you can make the video right away, or change anything first.
           </p>
           {reelOptions.length + formats.length > 1 && (
             <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Prompt plan">
@@ -674,22 +824,36 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
           <textarea
             ref={promptBox}
             aria-label="Video prompt"
-            value={reading && !reelPrompt ? "Watching your Reel… (about 20 seconds)" : reelPrompt}
+            value={reading && !reelPrompt ? readStep || "Watching your Reel…" : reelPrompt}
             onChange={(e) => changeReelPrompt(e.target.value)}
             disabled={reading || Boolean(cutting) || generate !== ""}
             rows={Math.max(4, reelPrompt.split("\n").length + 1)}
             spellCheck={false}
             className="mt-2 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 font-mono text-sm leading-relaxed outline-none focus:border-black disabled:text-stone-500"
           />
+          {measured && !reading && (
+            <p className="mt-1 text-xs text-stone-500">
+              Measured in your Reel: {measured.cuts.length} {measured.cuts.length === 1 ? "cut" : "cuts"}
+              {measured.cuts.some((c) => c.path.length) ? ", and the camera shake around them. Both are copied exactly." : ". The timing is copied exactly."}
+            </p>
+          )}
           {helpBox}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={generateFromPrompt}
+              onClick={() => generateFromPrompt(true)}
               disabled={reading || !reelPrompt.trim() || Boolean(cutting) || generate !== "" || Boolean(stills?.some((s) => s.busy))}
               className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-50"
             >
-              {generate !== "" || stills?.some((s) => s.busy) ? "Making the stills…" : cutting ? cutting : "✅ Confirm prompt, make the stills (1 shoot)"}
+              {generate !== "" || stills?.some((s) => s.busy) ? "Making the pictures…" : cutting ? cutting : "🎬 Make my video (1 shoot)"}
+            </button>
+            <button
+              type="button"
+              onClick={() => generateFromPrompt(false)}
+              disabled={reading || !reelPrompt.trim() || Boolean(cutting) || generate !== "" || Boolean(stills?.some((s) => s.busy))}
+              className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50"
+            >
+              Show me the pictures before filming
             </button>
             {hasReel && (
               <button type="button" onClick={rereadReel} disabled={reading || Boolean(cutting) || generate !== ""} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
@@ -835,7 +999,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                   )}
                   <p className="mt-3 text-xs text-stone-600">
                     {!stills && reelMode
-                      ? "Making a start and an end picture for each line of your prompt, then filming them."
+                      ? "Making a picture for each line of your prompt."
                       : !stills
                       ? "Step 1: the AI makes a start and an end picture for each shot with your real jewelry. Check them, redo any you don't like (free), then bring them to life: each shot moves from its start to its end, so faces stay the same."
                       : reelMode
@@ -921,7 +1085,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                           className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-50"
                         >
                           {cutting ||
-                            (stills.some((s) => s.clip)
+                            (reelMode && versions.some((v) => v.length)
+                              ? "🎬 Film it again"
+                              : stills.some((s) => s.clip)
                               ? "🎬 Film it again (only the scenes you changed)"
                               : reelMode
                                 ? "✅ Looks right, film it"
@@ -1002,7 +1168,51 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
           </div>
 
           <div className="space-y-5 text-sm">
-            {current?.id.startsWith("movie-") ? (
+            {current?.note && (
+              <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs">The check still sees something: {current.note}</p>
+            )}
+            {current?.id.startsWith("movie-") && current.length ? (
+              <div className="space-y-2">
+                <p className="font-medium">Something wrong?</p>
+                <div className="flex gap-2">
+                  <input
+                    aria-label="What is wrong with the video"
+                    value={revision}
+                    onChange={(e) => setRevision(e.target.value)}
+                    maxLength={200}
+                    placeholder="Say it in a few words"
+                    className="min-w-0 flex-1 rounded-lg border border-stone-300 px-3 py-1.5 text-xs outline-none focus:border-black"
+                  />
+                  <button
+                    type="button"
+                    onClick={fixAndRemember}
+                    disabled={!revision.trim() || Boolean(cutting) || left <= 0}
+                    className="rounded-full bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+                  >
+                    {cutting ? "Working…" : "Fix it"}
+                  </button>
+                </div>
+                <p className="text-xs text-stone-500">
+                  {cutting || "It films again with that fixed, and remembers it for your next Reels."}
+                  {!cutting && !owner && ` ${left > 0 ? `${left} left.` : "None left for this video."}`}
+                </p>
+                {notes.length > 0 && (
+                  <details className="text-xs text-stone-600">
+                    <summary className="cursor-pointer underline">What the app remembers ({notes.length})</summary>
+                    <ul className="mt-1 space-y-1">
+                      {notes.map((n) => (
+                        <li key={n} className="flex justify-between gap-2">
+                          <span>{n}</span>
+                          <button type="button" onClick={() => setNotes(saveNotes(notes.filter((x) => x !== n)))} className="underline">
+                            Forget
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            ) : current?.id.startsWith("movie-") ? (
               <p className="text-xs text-stone-500">To change it, edit a scene&apos;s movement or redo its picture above, then film again.</p>
             ) : (
             <div className="space-y-2">

@@ -89,11 +89,26 @@ export async function submitWanClip(imageUrl: string, prompt: string, negative?:
   return `wan-${json.request_id as string}`;
 }
 
+/** HappyWan (Alibaba): a whole Reel with its cuts filmed in one go from reference pictures. Billed per second (720p list price $0.10). */
+export const FILM_MODEL = process.env.FAL_FILM_MODEL ?? "alibaba/happy-wan/reference-to-video";
+const FILM_RESOLUTION = process.env.FAL_FILM_RESOLUTION ?? "720p";
+
+/** Films a whole Reel from its approved pictures (first) and the product photos (after them). Returns "film-<id>". */
+export async function submitFilm(prompt: string, images: string[], seconds: number): Promise<string> {
+  const json = await fal(FILM_MODEL, {
+    method: "POST",
+    body: JSON.stringify({ prompt, reference_image_urls: images, resolution: FILM_RESOLUTION, aspect_ratio: "9:16", duration: Math.min(20, Math.max(2, Math.ceil(seconds))), audio: false }),
+  });
+  return `film-${json.request_id as string}`;
+}
+
 export async function videoStatus(id: string): Promise<VideoStatus> {
+  const film = id.startsWith("film-");
+  if (film) id = id.slice(5);
   const wan = id.startsWith("wan-");
   if (wan) id = id.slice(4);
   // fal's status/result URLs use the model's base path (first two segments).
-  const base = (wan ? WAN_MODEL : VIDEO_MODEL).split("/").slice(0, 2).join("/");
+  const base = (film ? FILM_MODEL : wan ? WAN_MODEL : VIDEO_MODEL).split("/").slice(0, 2).join("/");
   const s = await fal(`${base}/requests/${id}/status`);
   if (s.status === "IN_QUEUE" || s.status === "IN_PROGRESS")
     return { status: "processing" };

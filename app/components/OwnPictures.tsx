@@ -37,7 +37,7 @@ export function OwnPictures({ slots, own, disabled, onPick }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const [saved, setSaved] = useState<Saved[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [failed, setFailed] = useState("");
 
   useEffect(() => {
     if (!open || saved) return;
@@ -59,12 +59,12 @@ export function OwnPictures({ slots, own, disabled, onPick }: Props) {
 
   async function use(key: string, get: () => Promise<Blob>) {
     setBusy(true);
-    setError("");
+    setFailed("");
     try {
       onPick(key, await toReelShape(await get()));
       setOpen(null);
     } catch {
-      setError("Couldn't open this picture. Try another one.");
+      setFailed(key);
     } finally {
       setBusy(false);
     }
@@ -74,59 +74,63 @@ export function OwnPictures({ slots, own, disabled, onPick }: Props) {
   return (
     <details className="mt-4 rounded-xl border border-stone-200 bg-white p-3 sm:p-4" open={Object.keys(own).length > 0 || undefined}>
       <summary className="cursor-pointer text-sm font-medium">
-        Use my own pictures <span className="font-normal text-stone-500">(optional)</span>
+        Reuse a finished photo <span className="font-normal text-stone-500">(optional)</span>
       </summary>
-      <p className="mt-1 text-xs text-stone-600">Saved pictures from My shoots, or your real photos. They stay exactly as they are. The AI makes only the ones you leave empty.</p>
+      <p className="mt-1 text-xs text-stone-600">Choose one from My shoots or upload one. It stays exactly as it is. The AI makes only the ones you leave empty.</p>
       <ul className="mt-3 space-y-2">
         {slots.map((s) => (
           <li key={s.key} className="rounded-lg border border-stone-200 p-2">
             <div className="flex items-center gap-3">
               {own[s.key] ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={own[s.key].image} alt={`Your picture for ${s.label}`} className="h-16 w-9 shrink-0 rounded object-cover" />
+                <img src={own[s.key].image} alt={`Your photo for ${s.label}`} className="h-20 w-11 shrink-0 rounded object-cover" />
               ) : (
-                <span className="h-16 w-9 shrink-0 rounded border border-dashed border-stone-300" />
+                <span className="h-20 w-11 shrink-0 rounded border border-dashed border-stone-300" />
               )}
               <div className="w-0 min-w-0 flex-1">
                 <p className="text-xs font-medium">{s.label}</p>
-                <p className="truncate text-xs text-stone-500">{own[s.key] ? "Your picture, used as it is" : s.text}</p>
+                <p className="truncate text-xs text-stone-500">{own[s.key] ? "Your photo, used as it is" : s.text}</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={disabled || busy}
+                    aria-expanded={open === s.key}
+                    onClick={() => setOpen(open === s.key ? null : s.key)}
+                    className="rounded-full border border-stone-300 px-3 py-1.5 hover:border-black disabled:opacity-50"
+                  >
+                    {open === s.key ? "Close My shoots" : "Choose from My shoots"}
+                  </button>
+                  <label htmlFor={`${id}-${s.key}`} className={`rounded-full border border-stone-300 px-3 py-1.5 ${disabled || busy ? "opacity-50" : "cursor-pointer hover:border-black"}`}>
+                    Upload one
+                  </label>
+                  <input
+                    id={`${id}-${s.key}`}
+                    type="file"
+                    accept="image/*"
+                    aria-label={`Upload a photo for ${s.label}`}
+                    className="sr-only"
+                    disabled={disabled || busy}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (file) void use(s.key, async () => file);
+                    }}
+                  />
+                  {own[s.key] && (
+                    <button type="button" disabled={disabled || busy} onClick={() => onPick(s.key, null)} className="underline disabled:opacity-50">
+                      Remove
+                    </button>
+                  )}
+                </div>
               </div>
-              {own[s.key] && (
-                <button type="button" disabled={disabled} onClick={() => onPick(s.key, null)} className="text-xs underline disabled:opacity-50">
-                  Remove
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={disabled}
-                aria-expanded={open === s.key}
-                onClick={() => setOpen(open === s.key ? null : s.key)}
-                className="shrink-0 rounded-full border border-stone-300 px-3 py-1.5 text-xs disabled:opacity-50"
-              >
-                {open === s.key ? "Close" : own[s.key] ? "Change" : "Choose"}
-              </button>
             </div>
+            {failed === s.key && <p className="mt-2 text-xs text-red-700">Couldn&apos;t open this photo. Try another one.</p>}
             {open === s.key && (
               <div className="mt-3">
-                <label htmlFor={`${id}-${s.key}`} className="inline-block cursor-pointer rounded-full border border-dashed border-stone-400 px-4 py-2 text-xs hover:border-black">
-                  + Upload a photo
-                </label>
-                <input
-                  id={`${id}-${s.key}`}
-                  type="file"
-                  accept="image/*"
-                  className="sr-only"
-                  disabled={busy}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = "";
-                    if (file) void use(s.key, async () => file);
-                  }}
-                />
                 {!saved ? (
                   <p className="mt-2 text-xs text-stone-500">Loading My shoots…</p>
                 ) : saved.length ? (
-                  <div className="mt-2 grid max-h-72 grid-cols-4 gap-2 overflow-y-auto sm:grid-cols-6">
+                  <div className="grid max-h-72 grid-cols-4 gap-2 overflow-y-auto sm:grid-cols-6">
                     {saved.map((p) => (
                       <button
                         key={p.url}
@@ -144,9 +148,8 @@ export function OwnPictures({ slots, own, disabled, onPick }: Props) {
                     ))}
                   </div>
                 ) : (
-                  <p className="mt-2 text-xs text-stone-500">No saved pictures yet.</p>
+                  <p className="mt-2 text-xs text-stone-500">No saved photos yet. Upload one instead.</p>
                 )}
-                {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
               </div>
             )}
           </li>

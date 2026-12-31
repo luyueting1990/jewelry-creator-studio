@@ -47,3 +47,13 @@ describe("scenes that share a frame", () => {
     expect(framePartner(["a", "b"], 0)).toBe(-1);
   });
 });
+
+describe("scenes that were deleted", () => {
+  const six = [1, 3, 5].flatMap((n) => ["Hard cut: nobody is there.", `Hard cut: same frame as shot ${n}. The model is already there.`]);
+  it("leave the other pairs together, whichever ones go", () => {
+    for (const left of [[0, 1, 4, 5], [2, 3, 4, 5], [2, 3], [4, 5], [0, 1, 2, 3]]) {
+      const texts = left.map((i) => six[i]);
+      texts.forEach((_, j) => expect(framePartner(texts, j)).toBe(j % 2 ? j - 1 : j + 1));
+    }
+  });
+});

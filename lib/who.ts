@@ -35,7 +35,11 @@ export function namesJewelry(text: string): boolean {
 function says(prompts: string[], j: number): number {
   const text = prompts[j] ?? "";
   const m = /same (?:frame|framing|picture|view) as (?:the )?(?:shot |scene )?(\d)/i.exec(text);
-  if (m) return Number(m[1]) - 1;
+  if (m) {
+    const k = Number(m[1]) - 1;
+    // The number is old when the user deleted scenes above it: a cut goes on from an earlier scene, so take the one before.
+    return j && k >= j && /^\s*hard cut/i.test(text) ? j - 1 : k;
+  }
   // "Hard cut, same framing" with no number: the reveal pair, so the scene before it.
   return /identical frame|same framing|same frame/i.test(text) ? (j ? j - 1 : 1) : -1;
 }

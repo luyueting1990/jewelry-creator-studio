@@ -116,16 +116,9 @@ export async function POST(request: Request) {
       [...wornParts, { text: `Which of these ${wornParts.length} photos shows the earring worn on an ear the largest and sharpest? Reply JSON {"index": n} with n from 0, or {"index": -1} if none shows it worn.` }],
       { temperature: 0 },
     ).catch(() => null)) as { index?: number } | null;
-    const n = Number(pick?.index);
+    // When this question can't be answered (the reader is busy), the first photo is used: a real photo beats a drawn earring.
+    const n = pick ? Number(pick.index) : 0;
     if (Number.isInteger(n) && n >= 0 && n < wornParts.length) base = wornParts[n];
-  }
-  // Base parts are only used if the masked close-up below fails (no earring found, fal unavailable).
-  const baseParts: Part[] = [];
-  if (base) {
-    baseParts.push(
-      { text: "BASE PHOTO (the brand's real product photo). EDIT THIS PHOTO instead of drawing a new one. Keep the ear, the skin right around it and the earring EXACTLY as they are, untouched: do not redraw, move, resize or restyle the earring. Change everything else to fit the Shot and the look: background, light and color grade, the hair (color and cut as the model description says), clothing at the edges. Keep it a tight close-up so the earring stays large and sharp, reframed to vertical 9:16:" },
-      base,
-    );
   }
   // A shot that is the same frame as another (a reveal: same hand, same earring, same spot, only the model added
   // or removed) is drawn as an edit of that still, so everything else stays identical across the cut.
@@ -217,18 +210,19 @@ export async function POST(request: Request) {
         fix ? `Change requested: ${fix}.` : "",
       ].filter(Boolean).join(" ");
       const exact = await closeUpFromWornPhoto(base.inline_data, sceneText).catch((e) => {
-        console.warn("masked close-up failed, drawing instead:", e instanceof Error ? e.message : e);
-        return null;
+        console.error("real close-up failed:", e instanceof Error ? e.message : e);
+        // Never swap in a drawn earring without saying so: stop, and let the user decide.
+        throw new Error("The app couldn't keep your real earring in this close-up, so it didn't draw one. Press Redo to try again, or add your own photo for this scene under “Reuse a finished photo”.");
       });
-      if (exact) return Response.json({ image: exact, warning, exact: true, pass: charged && uid ? videoPass(uid) : String(form.get("pass") ?? "") });
+      return Response.json({ image: exact, warning, exact: true, pass: charged && uid ? videoPass(uid) : String(form.get("pass") ?? "") });
     }
-    let image = await generateImage([...baseParts, ...parts, { text: prompt }], "9:16");
+    let image = await generateImage([...parts, { text: prompt }], "9:16");
     // The half-changed thing and a picture without the jewelry can't match the product photos, so only real ones are checked.
     const check = !jewelryShown || stage === "middle" ? null : await checkJewelryMatch(productParts, image, helps.length || change ? shot : undefined).catch(() => null);
     if (check?.major) {
       // One redraw that names exactly what was wrong.
       const redrawn = await generateImage(
-        [...baseParts, ...parts, { text: `${prompt}\nA previous attempt got the jewelry wrong: ${check.problems}. Fix that: match the PIECE photos exactly.` }],
+        [...parts, { text: `${prompt}\nA previous attempt got the jewelry wrong: ${check.problems}. Fix that: match the PIECE photos exactly.` }],
         "9:16",
       ).catch((e) => {
         console.warn("redraw failed, keeping the first picture:", e instanceof Error ? e.message : e);

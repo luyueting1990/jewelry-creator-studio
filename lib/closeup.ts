@@ -6,11 +6,12 @@ import sharp from "sharp";
  * background) by an inpainting model. Image models asked to "edit" a photo tend to redraw the whole thing,
  * which changes the earring; a mask makes that impossible.
  *
- * Cost on fal: one EVF-SAM mask (fractions of a cent) + one Flux Pro Fill (about $0.05 per megapixel).
+ * Cost on fal: one EVF-SAM mask (fractions of a cent) + one fill (about $0.05).
  */
 
 const SEGMENT_MODEL = process.env.FAL_SEGMENT_MODEL ?? "fal-ai/evf-sam";
-const FILL_MODEL = process.env.FAL_FILL_MODEL ?? "fal-ai/flux-pro/v1/fill";
+// Flux Pro Fill refuses many ear close-ups because they are mostly skin; this one accepts normal product photos.
+const FILL_MODEL = process.env.FAL_CLOSEUP_FILL_MODEL ?? "fal-ai/flux-lora-fill";
 const OUT_W = 864;
 const OUT_H = 1536; // 9:16
 
@@ -54,7 +55,7 @@ function bbox(px: Buffer, w: number, h: number) {
 /**
  * Makes a 9:16 close-up from a worn product photo, keeping the earring exact.
  * `scene` describes everything that may change (model look, hair, light, background).
- * Throws if the earring can't be found, so the caller can fall back to drawing the shot.
+ * Throws when that isn't possible. The caller must tell the user: a drawn earring is never a silent replacement.
  */
 export async function closeUpFromWornPhoto(photo: { mime_type: string; data: string }, scene: string): Promise<string> {
   const src = Buffer.from(photo.data, "base64");
@@ -97,7 +98,9 @@ export async function closeUpFromWornPhoto(photo: { mime_type: string; data: str
     image_url: dataUrl(photoCrop, "image/png"),
     mask_url: dataUrl(fillMask, "image/png"),
     output_format: "png",
-    safety_tolerance: "2",
+    image_size: { width: OUT_W, height: OUT_H },
+    num_inference_steps: 28,
+    paste_back: true,
   });
   const outUrl = (fill.images as { url?: string }[] | undefined)?.[0]?.url;
   if (!outUrl) throw new Error("No close-up returned");

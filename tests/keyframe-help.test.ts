@@ -1,15 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const sent = vi.hoisted(() => ({ parts: [] as unknown[], checks: [] as unknown[][], charged: [] as number[], owner: false }));
+const sent = vi.hoisted(() => ({ parts: [] as unknown[], checks: [] as unknown[][], charged: [] as number[], owner: false, pick: { index: -1 } as { index: number } | null, exact: null as string | null }));
 vi.mock("@/lib/limits", () => ({ checkLimitUnlessOwner: async () => null }));
 vi.mock("@/lib/credits", () => ({ chargeCredits: async (n: number) => { sent.charged.push(n); return null; }, currentUserIsOwner: async () => sent.owner, currentUserId: async () => "u1", refundCredits: async () => {} }));
 vi.mock("@/lib/pass", () => ({ checkVideoPass: (_: string, pass: string) => pass === "p", videoPass: () => "p" }));
-vi.mock("@/lib/closeup", () => ({ closeUpFromWornPhoto: async () => { throw new Error("not in this test"); } }));
+vi.mock("@/lib/closeup", () => ({ closeUpFromWornPhoto: async () => { if (sent.exact) return sent.exact; throw new Error("flagged by a content checker"); } }));
 vi.mock("@/lib/gemini", async (real) => ({
   ...(await real<typeof import("@/lib/gemini")>()),
   hasGeminiKey: () => true,
   describePiece: async () => "a red rose earring",
-  generateJson: async () => ({ index: -1 }),
+  generateJson: async () => sent.pick,
   generateImage: async (parts: unknown[]) => { sent.parts = parts; return "data:image/png;base64,AAAA"; },
   checkJewelryMatch: async (...a: unknown[]) => { sent.checks.push(a); return { match: true, major: false, problems: "" }; },
 }));
@@ -48,6 +48,34 @@ describe("scene pictures with help photos", () => {
     expect(r.status).toBe(200);
     expect(r.text).not.toContain("HELP PHOTO");
     expect(sent.checks[0][2]).toBeUndefined();
+  });
+});
+
+describe("close-ups keep the real earring", () => {
+  beforeEach(() => { sent.parts = []; sent.checks = []; sent.pick = { index: 0 }; sent.exact = null; });
+  afterEach(() => { sent.pick = { index: -1 }; sent.exact = null; });
+  it("uses the picture with the real earring", async () => {
+    sent.exact = "data:image/jpeg;base64,REAL";
+    const r = await make("Close-up of her ear", []);
+    expect(r.json.image).toBe("data:image/jpeg;base64,REAL");
+    expect(sent.parts).toEqual([]);
+  });
+  it("says so and draws nothing when the real earring can't be kept", async () => {
+    const r = await make("Close-up of her ear", []);
+    expect(r.status).toBe(502);
+    expect(r.json.error).toContain("couldn't keep your real earring");
+    expect(sent.parts).toEqual([]);
+  });
+  it("still uses the real photo when the reader is busy", async () => {
+    sent.pick = null;
+    sent.exact = "data:image/jpeg;base64,REAL";
+    expect((await make("Close-up of her ear", [])).json.image).toBe("data:image/jpeg;base64,REAL");
+  });
+  it("draws the picture as before when no photo shows it worn", async () => {
+    sent.pick = { index: -1 };
+    const r = await make("Close-up of her ear", []);
+    expect(r.status).toBe(200);
+    expect(sent.parts).not.toEqual([]);
   });
 });
 

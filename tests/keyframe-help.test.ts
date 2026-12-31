@@ -118,3 +118,23 @@ describe("what the pictures of a video cost", () => {
     expect((await at("old", { fix: "smaller hand" })).status).toBe(200);
   });
 });
+
+describe("scenes with only a hand", () => {
+  beforeEach(() => { sent.parts = []; sent.checks = []; });
+  it("adds no model and no jewelry the scene doesn't name", async () => {
+    const r = await make("A hand holds one real dark red rose on an empty street", []);
+    expect(r.text).toContain("NOBODY IS IN THIS PICTURE");
+    expect(r.text).toContain("no jewelry in this picture");
+    expect(r.text).not.toContain("PIECE 1 (");
+    expect(sent.checks).toHaveLength(0);
+  });
+  it("keeps the jewelry when the hand holds it", async () => {
+    const r = await make("A hand holds the earring on an empty street", []);
+    expect(r.text).toContain("NOBODY IS IN THIS PICTURE");
+    expect(r.text).toContain("PIECE 1 (");
+    expect(sent.checks).toHaveLength(1);
+  });
+  it("still adds the model everywhere else", async () => {
+    expect((await make("She turns her head", [])).text).not.toContain("NOBODY IS IN THIS PICTURE");
+  });
+});

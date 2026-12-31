@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { filmPrompt, filmTimes } from "@/lib/one-run";
 import { addNote } from "@/lib/reel-notes";
-import { snap, toPrompt } from "@/lib/reel-reading";
+import { checkQuestion, keepPiece, snap, toPrompt } from "@/lib/reel-reading";
 import { parseReelPrompt } from "@/lib/reel-prompt";
 import { videoFps } from "@/lib/gemini";
 import { POST } from "@/app/api/video/read-reel/route";
@@ -49,6 +49,12 @@ describe("reading a Reel", () => {
     expect(text).toContain("Hands were too small");
     expect(parts.filter((p) => p.inline_data)).toHaveLength(2); // the Reel and one strip
   });
+  it("keeps the first plan when the check puts the Reel's own item back", async () => {
+    answers = [says(plan("A hand holds the ring.")), says(plan("A hand holds sunglasses."))];
+    const { options } = await (await send()).json();
+    expect(options[0].prompt).toContain("holds the ring");
+    expect(options[1].prompt).toContain("holds the ring");
+  });
   it("keeps the first plan when the check fails", async () => {
     const down = () => ({ status: 500, body: { error: { message: "down" } } });
     answers = [says(plan("A hand holds the ring.")), down, down, down];
@@ -63,6 +69,14 @@ describe("reading a Reel", () => {
 });
 
 describe("plans", () => {
+  it("chooses per plan, and only when the piece was lost", () => {
+    const a = { shotForShot: [{ start: 0, end: 1, action: "holds the earring" }], hook: [{ start: 0, end: 1, action: "holds the earring" }] };
+    const b = { shotForShot: [{ start: 0, end: 1, action: "holds a bag" }], hook: [{ start: 0, end: 1.2, action: "her earrings swing" }] };
+    expect(keepPiece(a, b, "earring")).toEqual({ shotForShot: a.shotForShot, hook: b.hook });
+  });
+  it("tells the check that the brand's piece replaces every item in the Reel", () => {
+    expect(checkQuestion(plan("x x"), { one: "ring", pieces: "a ring", noModel: false, model: "", measured: null, notes: [] })).toContain("is the ring, and the person is the brand's model");
+  });
   it("snaps near times to the measured cuts and leaves the user's own beats alone", () => {
     expect(snap([{ start: 0.6, end: 1.4, action: "xx" }, { start: 4, end: 6, action: "yy" }], measured)).toMatchObject([{ start: 0.65, end: 1.5 }, { start: 4, end: 6 }]);
   });

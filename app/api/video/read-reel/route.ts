@@ -1,7 +1,7 @@
 import { checkLimit } from "@/lib/limits";
 import { JewelryTypeSchema, listPieces } from "@/lib/brief";
 import { VIDEO_MODEL, fileToPart, generateJson, hasGeminiKey, videoFps, type Part } from "@/lib/gemini";
-import { Measured, Plans, checkQuestion, readQuestion, snap, toPrompt } from "@/lib/reel-reading";
+import { keepPiece, Measured, Plans, checkQuestion, readQuestion, snap, toPrompt } from "@/lib/reel-reading";
 import { z } from "zod";
 
 export const maxDuration = 180;
@@ -59,7 +59,7 @@ export async function POST(request: Request) {
     const draft = Plans.parse(await generateJson([...seen, { text: readQuestion(ask) }], { model: VIDEO_MODEL, temperature: 0.1 }));
     // The check can only improve the draft: if it fails, the draft is still a good reading.
     const plans = await generateJson([...seen, { text: checkQuestion(draft, ask) }], { model: VIDEO_MODEL, temperature: 0 })
-      .then((json) => Plans.parse(json))
+      .then((json) => keepPiece(draft, Plans.parse(json), one))
       .catch((err) => {
         console.warn("reel check skipped:", err instanceof Error ? err.message : err);
         return draft;

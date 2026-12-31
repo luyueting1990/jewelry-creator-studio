@@ -5,6 +5,7 @@ import { checkJewelryMatch, describePiece, fileToPart, generateImage, generateJs
 import { VIDEO_SHOOTS } from "@/lib/packs";
 import { checkVideoPass, videoPass } from "@/lib/pass";
 import { lookLine } from "@/lib/looks";
+import { nobodyIn, namesJewelry } from "@/lib/who";
 import { findChange, showsJewelry, type Stage } from "@/lib/change";
 import { closeUpFromWornPhoto } from "@/lib/closeup";
 import { MAX_HELP_PHOTOS, cleanName, mentions, plainText, pointAtPhotos } from "@/lib/help-photos";
@@ -53,7 +54,9 @@ export async function POST(request: Request) {
   // A transformation is made only when this scene's own text asks for one ("the rose turns into the earring").
   const change = findChange(plainText(written));
   const stage: Stage | null = change ? (z.enum(["before", "middle", "after"]).catch("before").parse(form.get("stage")) as Stage) : null;
-  const jewelryShown = !change || showsJewelry(change, stage!);
+  // Only a hand, or nobody: no model is added, and no jewelry the scene doesn't name.
+  const alone = nobodyIn(plainText(written));
+  const jewelryShown = change ? showsJewelry(change, stage!) : !alone || namesJewelry(plainText(written));
   const concept = String(form.get("concept") ?? "").slice(0, 300);
   const fix = String(form.get("fix") ?? "").trim().slice(0, 300);
   const noModel = form.get("noModel") === "1";
@@ -92,7 +95,7 @@ export async function POST(request: Request) {
   // earring is the real one and is never redrawn. Wider shots still draw the scene from the references.
   const closeUp = /close[- ]?up|macro|on her ear|ear fills|fill(s)? the frame/i.test(shot);
   let base: Part | null = null;
-  if (closeUp && !stage && !startFrameFile && types.data.length === 1 && types.data[0] === "earring" && wornParts.length) {
+  if (closeUp && !alone && !stage && !startFrameFile && types.data.length === 1 && types.data[0] === "earring" && wornParts.length) {
     const pick = (await generateJson(
       [...wornParts, { text: `Which of these ${wornParts.length} photos shows the earring worn on an ear the largest and sharpest? Reply JSON {"index": n} with n from 0, or {"index": -1} if none shows it worn.` }],
       { temperature: 0 },
@@ -117,8 +120,8 @@ export async function POST(request: Request) {
   // End frame: the same shot a moment later, drawn from its approved start frame.
   const startFrame = startFrameFile;
   if (startFrame) parts.push({ text: "START FRAME of this same shot (approved). Keep the same model, face, hair, makeup, outfit, jewelry, place, light and color grade:" }, await fileToPart(startFrame));
-  if (anchor) parts.push({ text: "ANCHOR: another still of this same film. Copy ONLY the model's identity (face, hair, makeup), the outfit, the backdrop and the color grade. Do NOT copy its framing, camera distance, angle or pose: this shot must look clearly different, framed exactly as the Shot says:" }, await fileToPart(anchor));
-  const model = noModel ? [] : files(form, "model").slice(0, 1);
+  if (anchor) parts.push({ text: `ANCHOR: another still of this same film. ${alone ? "Copy ONLY the place, the light and the color grade, and leave the person in it out." : "Copy ONLY the model's identity (face, hair, makeup), the outfit, the backdrop and the color grade."} ${same ? "The framing comes from the SAME FRAME photo above, not from this one:" : "Do NOT copy its framing, camera distance, angle or pose: this shot must look clearly different, framed exactly as the Shot says:"}` }, await fileToPart(anchor));
+  const model = noModel || alone ? [] : files(form, "model").slice(0, 1);
   if (model.length) parts.push({ text: "MODEL: use only this person's face, hair and look (ignore any jewelry she wears):" }, await fileToPart(model[0]));
   const outfit = files(form, "outfit").slice(0, 1);
   if (outfit.length) parts.push({ text: "OUTFIT (clothes or shoes only):" }, await fileToPart(outfit[0]));
@@ -138,7 +141,7 @@ export async function POST(request: Request) {
       : stage === "before"
         ? `THIS PICTURE IS THE MOMENT BEFORE THE CHANGE, and that overrides the Shot: later ${change.from} becomes ${change.to}, but nothing has changed yet. Show ${change.from} complete, real, natural and at its real size, exactly where the Shot puts it and held or placed the way the Shot says. ${jewelryShown ? "" : `There is NO jewelry anywhere in this picture: not in the hand, not on her ears, neck or fingers, and no sign of ${change.to}.`}`
         : stage === "middle"
-          ? `THIS PICTURE IS HALFWAY THROUGH THE CHANGE, and that overrides the Shot and every size rule: ${change.from} is becoming ${change.to}. It is ONE single object, exactly where it was, still held or resting exactly the same way, with a size in between the two. One end already has the real material, color and shape of ${change.to}; the other end is still ${change.from}; in between, one flows into the other without an edge, as in a film where it really happens in front of the camera. Not two objects, not a see-through overlay, nothing floating, no smoke, sparkles or light effects.`
+          ? `THIS PICTURE IS HALFWAY THROUGH THE CHANGE, and that overrides the Shot and every size rule: ${change.from} is becoming ${change.to}. It is ONE single object, exactly where it was, still held or resting exactly the same way, with a size in between the two. It still has the outline, the pose and the parts of ${change.from}, but every part of it is now made of the real materials, colors and finish of ${change.to}, as if ${change.from} had been crafted as ${change.to} at a larger size. The whole object has changed evenly: not half and half, not two objects side by side or joined, no extra stone or part added next to it, not a see-through overlay, nothing floating, no smoke, sparkles or light effects.`
           : `THIS PICTURE IS THE MOMENT THE CHANGE IS FINISHED, and that overrides the Shot: ${change.from} is completely gone and ${change.to} is there instead, exactly where the Shot says it ends up; when the Shot doesn't say, exactly where ${change.from} was, held or resting the same way, at its own real size.${jewelryShown ? "" : " There is no jewelry in this picture any more."}`;
   const prompt = [
     startFrame
@@ -147,7 +150,9 @@ export async function POST(request: Request) {
     `SHOT (the most important instruction; it may be written casually by the user, so read its intent, and it overrides every default below: who is in frame, whether a person appears at all, where the jewelry is (worn, held in a hand, lying somewhere), time of day and light): ${shot}`,
     moment,
     "Follow the Shot's shot size, lens, angle and action exactly; a wide shot shows her full body or at least from the knees up, a macro fills the frame with the jewelry.",
-    noModel
+    alone
+      ? `NOBODY IS IN THIS PICTURE${same ? ", even when the SAME FRAME photo shows a person: remove that person completely, with every part of them but the hand the Shot names, and show the place behind them" : ""}. ${/\b(?:hands?|fingers?|arms?)\b/i.test(written) ? "A hand comes in from the edge of the frame, with at most its wrist, forearm and sleeve." : ""} No model, no face, no ear, no hair, no body, and when the Shot says the place is empty, no people in the background either.${jewelryShown ? "" : " There is no jewelry in this picture."}`
+      : noModel
       ? `No person: ${wearing} styled in the scene${scene ? `. Setting: ${scene}` : ""}.`
       : `Unless the Shot says no person is in frame or only names a hand, a model${change ? "" : ` wearing ${wearing}`}.${!model.length && modelDescription ? ` The model is an AI-generated person: ${modelDescription}. Match this description exactly (hair color, skin, face, outfit), even if an earlier still shows no person.` : ""}`,
     `Look (unless the Shot says otherwise, e.g. daytime instead of night): ${look}. Mood: ${b.mood}.`,
@@ -158,12 +163,12 @@ export async function POST(request: Request) {
     ...blueprints,
     !jewelryShown ? "" : "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
     closeUp && !change ? "In this close-up the jewelry is large: it fills at least a quarter of the frame, tack-sharp, every detail visible." : "",
-    noModel || change ? "" : "Unless the Shot says the jewelry is held or placed somewhere: earrings are worn on her ears (both ears if visible), placed exactly as in the worn product photos, at true size, never floating. When the Shot says a hand holds an earring, the hand holds exactly what the Shot says, the way the Shot says, at true size. When the Shot shows her AND a hand holding earrings (a reveal), she ALSO wears the same earrings on her ears: frame her close enough (head and shoulders or closer), hair tucked behind her ears, so the earrings on her ears are clearly visible and in focus, as well as the pair in the hand.",
+    noModel || alone || change ? "" : "Unless the Shot says the jewelry is held or placed somewhere: earrings are worn on her ears (both ears if visible), placed exactly as in the worn product photos, at true size, never floating. When the Shot says a hand holds an earring, the hand holds exactly what the Shot says, the way the Shot says, at true size. When the Shot shows her AND a hand holding earrings (a reveal), she ALSO wears the same earrings on her ears: frame her close enough (head and shoulders or closer), hair tucked behind her ears, so the earrings on her ears are clearly visible and in focus, as well as the pair in the hand.",
     jewelryShown ? `Each PIECE keeps its own type (${types.data.join(", ")}): never turn it into a different kind of jewelry (an earring never becomes a ring or pendant).` : "",
-    noModel || change || types.data.some((t) => t === "ring" || t === "bracelet")
+    noModel || alone || change || types.data.some((t) => t === "ring" || t === "bracelet")
       ? ""
       : "Her hands, fingers and wrists never WEAR jewelry (no rings, no bracelets). Unless the Shot says the hand holds the earrings, a hand in the shot frames her face or ear so the earring on her ear stays clearly visible.",
-    noModel || startFrame || (stage && stage !== "before") ? "" : "If her face appears at any point in this shot (she turns toward the camera, looks up, a reveal), it is already visible in this first frame, at least in profile: never start on the back of her head and reveal her face later.",
+    noModel || alone || startFrame || (stage && stage !== "before") ? "" : "If her face appears at any point in this shot (she turns toward the camera, looks up, a reveal), it is already visible in this first frame, at least in profile: never start on the back of her head and reveal her face later.",
     `Natural skin texture, natural hands. ${stage && stage !== "before" ? "" : "The pose is mid-movement (caught in motion), not a stiff posed portrait. "}No text, logos, graphics or effects.`,
     fix ? `Change requested by the user: ${fix}.` : "",
   ]

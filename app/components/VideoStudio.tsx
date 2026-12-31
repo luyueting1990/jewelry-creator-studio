@@ -20,6 +20,7 @@ import { readColors, type Stretch } from "@/lib/read-colors";
 import { filmTimes, type Problem } from "@/lib/one-run";
 import { CHANGE_SECONDS, findChange, type Stage } from "@/lib/change";
 import { namedParts, partLabel, withoutPart } from "@/lib/which-part";
+import { frameFrom, framePartner, nobodyIn } from "@/lib/who";
 import { movesForPlan, nudgeToMatch, sharedFrame, shotStarts, type MovePoint, type ReelMeasure } from "@/lib/reel-motion";
 import { addNote, readNotes, saveNotes } from "@/lib/reel-notes";
 import { grabMoment, measureVideo, watchReel } from "@/lib/watch-reel";
@@ -224,7 +225,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         if (watched.strips.reduce((n, b) => n + b.size, 0) < room) watched.strips.forEach((b, i) => form.append("strip", b, `shot-${i + 1}.jpg`));
       }
       if (notes.length) form.set("notes", JSON.stringify(notes));
-      setReadStep("Reading the Reel, then checking the plan against it… (about 40 seconds)");
+      setReadStep("Reading the Reel, then checking the plan against it… (about 2 minutes, keep this page open)");
       form.set("reference", reference);
       form.set("types", JSON.stringify(types));
       form.set("noModel", noModel ? "1" : "");
@@ -572,21 +573,16 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     try {
       // The first still sets the model, outfit and light; the others copy it. It must be a shot that shows her:
       // a hand-only opening has no face, hair or outfit for the rest to copy.
-      const handOnly = (j: number) => /off-camera hand|not in frame|no person|only (a|the) hand/i.test(plan.shots[j]?.prompt ?? "");
+      const texts = plan.shots.map((x) => plainText(x.prompt));
+      const handOnly = (j: number) => nobodyIn(texts[j]);
       const a = Math.max(0, plan.shots.findIndex((_, j) => !handOnly(j)));
       const first = await requestStill(a, null, pass);
       setPass(first.pass);
       keep(a + 1, first.still);
       window.dispatchEvent(new Event("jcs-credits-changed"));
       setStills((all) => all && all.map((s, j) => (j === a ? { ...first.still, busy: true } : s)));
-      // Shots that say they are the same frame as another shot are drawn from that shot's still.
-      const sameAs = (j: number) => {
-        const m = /same (?:frame|framing) as (?:shot )?(\d)/i.exec(plan.shots[j]?.prompt ?? "");
-        if (m) return Number(m[1]) - 1;
-        // "Hard cut, same framing" with no number: the reveal pair, so the neighbouring shot.
-        if (/identical frame|same framing|same frame/i.test(plan.shots[j]?.prompt ?? "")) return j === a ? -1 : j < a ? a : j - 1;
-        return -1;
-      };
+      // Shots that share a frame are drawn from each other's still, so everything else stays identical across the cut.
+      const sameAs = (j: number) => frameFrom(texts, j, a);
       // One promise per shot, created up front so any shot can wait for the one it copies.
       const done: ((b: Blob | null) => void)[] = [];
       const made = plan.shots.map((_, j) => (j === a ? Promise.resolve(first.still.blob) : new Promise<Blob | null>((r) => (done[j] = r))));
@@ -630,11 +626,15 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   async function redoStill(i: number) {
     if (!stills) return;
     // Copy the model from a still that shows her: a hand-only shot has no face, hair or outfit to copy.
-    const handOnly = (j: number) => /off-camera hand|not in frame|no person|only (a|the) hand/i.test(plan?.shots[j]?.prompt ?? "");
+    const texts = (plan?.shots ?? []).map((x) => plainText(x.prompt));
+    const handOnly = (j: number) => nobodyIn(texts[j] ?? "");
     const anchor = (stills.find((s, j) => j !== i && s.blob && !handOnly(j)) ?? stills.find((s, j) => j !== i && s.blob))?.blob ?? null;
     setStills(stills.map((s, j) => (j === i ? { ...s, busy: true, error: undefined } : s)));
     try {
-      const r = await requestStill(i, anchor, pass);
+      // A scene that shares its frame with another one is drawn from that picture again, or the pair would jump at the cut.
+      const k = framePartner(texts, i);
+      const same = k < 0 ? undefined : ((k < i ? stills[k]?.end?.blob : undefined) ?? stills[k]?.blob ?? undefined);
+      const r = await requestStill(i, anchor, pass, undefined, same);
       setPass(r.pass);
       keep(i + 1, r.still);
       setStills((all) => all && all.map((s, j) => (j === i ? { ...r.still, busy: true } : s)));

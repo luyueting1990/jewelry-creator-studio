@@ -25,6 +25,13 @@ export function toPrompt(lines: Plans["shotForShot"]): string {
     .join("\n");
 }
 
+/** The checked plan, unless checking it lost the brand's piece: then the first one was the better plan. */
+export function keepPiece(draft: Plans, checked: Plans, one: string): Plans {
+  const shown = (lines: Plans["hook"]) => lines.filter((l) => new RegExp(`\\b${one}s?\\b`, "i").test(l.action)).length;
+  const better = (a: Plans["hook"], b: Plans["hook"]) => (shown(b) < shown(a) ? a : b);
+  return { shotForShot: better(draft.shotForShot, checked.shotForShot), hook: better(draft.hook, checked.hook) };
+}
+
 /** Puts a line's start and end on the measured cuts when they are almost there already. */
 export function snap(lines: Plans["shotForShot"], measured: Measured | null): Plans["shotForShot"] {
   const marks = measured ? [0, ...measured.cuts.map((c) => c.time), measured.seconds] : [];
@@ -52,7 +59,7 @@ Step 1 (for yourself), for every shot note:
 - What really moves after that, and what stays still. A held pose is a held pose.
 - At each cut: what stays in exactly the same place, and what is suddenly different.
 Describe only what you see. Never add an arrival, a walk-in, a jump, a reaction, a transformation (one thing turning into another) or an extra beat that is not there, and never merge beats. Something that is swapped at a cut is a cut, not a transformation.
-Step 2: rewrite those shots for a jewelry brand, keeping the timing, order, cuts, framing and camera exactly. The item the Reel features becomes the brand's ${pieces}; call it "the ${one}" and never describe how it looks. ${noModel ? "There is no person: keep hands only if the Reel has them." : `The person in the Reel becomes the brand's model${model ? ` (${model})` : ""}; she wears the ${one} whenever the person in the Reel wears or uses the item.`}
+Step 2: rewrite those shots for a jewelry brand, keeping the timing, order, cuts, framing and camera exactly. The item the Reel features becomes the brand's ${pieces}; call it "the ${one}" and never describe how it looks. When the Reel features a different item in each place, every one of them becomes the ${one}: the Reel's own items, people and clothes never appear in a plan. ${noModel ? "There is no person: keep hands only if the Reel has them." : `The person in the Reel becomes the brand's model${model ? ` (${model})` : ""}; she wears the ${one} whenever the person in the Reel wears or uses the item.`}
 Write TWO plans, each one line per shot with real start and end seconds (10 seconds at most):
 - "shotForShot": the Reel's shots as they are, at most 6 lines. If the Reel repeats one trick in many places, keep its first rounds.
 - "hook": a short version for selling the ${one}, 3 or 4 lines: the Reel's opening trick and its first reveal with their exact timing, then one moment where she moves so the ${one} swings or catches the light, and end on a close-up of the ${one}${noModel ? "" : " on her"}.
@@ -66,6 +73,7 @@ export function checkQuestion(plans: Plans, ask: Ask): string {
 ${JSON.stringify(plans)}
 ${measuredFacts(ask.measured)}
 Watch the Reel again and check every line against it, as a strict film editor. Look for: wrong start or end times; something said to happen that does not happen in the Reel (walking in, falling, turning, reacting); a person described as arriving when they are already in place at the first moment; the wrong framing or distance; a hand or item that moves in the plan but keeps its place in the Reel, or the other way round; a change at a cut that is missing or invented; one thing "turning into" another when the Reel only cuts. The brand's ${ask.one} instead of the Reel's item is on purpose, and "hook" may end with its own swing and close-up of the ${ask.one}.
+The plans are for the brand, so they are right to differ from the Reel in what is shown: every item that is held up, given or put on is the ${ask.one}${ask.noModel ? "" : ", and the person is the brand's model"}. Never put the Reel's own item, person or clothes back in, and replace any that are still there. "hook" stays 3 or 4 lines.
 Correct every mistake and keep what is right, in the same style and shape. Never describe how the ${ask.one} looks.
 Return JSON {"shotForShot": [...], "hook": [...]} with the corrected plans.`;
 }

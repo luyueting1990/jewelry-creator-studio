@@ -133,7 +133,7 @@ Color palette: ${b.palette.join(", ")}. Mood: ${b.mood}.
 No text, logos or watermarks.`;
 
   // An exact written blueprint of each piece keeps the image model from redesigning it.
-  const photoParts = await Promise.all(pieces.map((p) => Promise.all(p.photos.map(fileToPart))));
+  const photoParts = await Promise.all(pieces.map((p) => Promise.all(p.photos.map((f) => fileToPart(f)))));
   const blueprints = await Promise.all(
     pieces.map((p, i) => {
       const confirmed = String(form.get(`description${i}`) ?? "").trim().slice(0, 900);
@@ -153,10 +153,10 @@ No text, logos or watermarks.`;
     referenceParts.push({ text: label }, ...photoParts[i]);
   }
   if (outfitPhotos.length) {
-    referenceParts.push({ text: "OUTFIT:" }, ...(await Promise.all(outfitPhotos.map(fileToPart))));
+    referenceParts.push({ text: "OUTFIT:" }, ...(await Promise.all(outfitPhotos.map((f) => fileToPart(f)))));
   }
   if (!noModel && modelPhotos.length) {
-    referenceParts.push({ text: "MODEL:" }, ...(await Promise.all(modelPhotos.map(fileToPart))));
+    referenceParts.push({ text: "MODEL:" }, ...(await Promise.all(modelPhotos.map((f) => fileToPart(f)))));
   }
 
   const extra = noModel

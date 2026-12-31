@@ -205,7 +205,7 @@ export function dataUrlToPart(url: string): Part {
 }
 
 /** Converts an uploaded File into an inline part Gemini can read. */
-export async function fileToPart(file: File, fps?: number): Promise<Part> {
+export async function fileToPart(file: File, video?: { fps: number }): Promise<Part> {
   const data = Buffer.from(await file.arrayBuffer()).toString("base64");
-  return { inline_data: { mime_type: file.type || "application/octet-stream", data }, ...(fps ? { video_metadata: { fps } } : {}) };
+  return { inline_data: { mime_type: file.type || "application/octet-stream", data }, ...(video && file.type.startsWith("video/") ? { video_metadata: { fps: video.fps } } : {}) };
 }

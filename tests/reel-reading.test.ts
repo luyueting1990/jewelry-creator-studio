@@ -100,3 +100,12 @@ describe("remembered corrections", () => {
     expect(addNote([], "x")).toEqual([]);
   });
 });
+
+describe("photos sent to the AI", () => {
+  it("are never marked as video, whatever place they have in the list", async () => {
+    const { fileToPart } = await import("@/lib/gemini");
+    const photo = new File([new Uint8Array(3)], "a.jpg", { type: "image/jpeg" });
+    expect(await fileToPart(photo, { fps: 5 })).not.toHaveProperty("video_metadata");
+    expect(await fileToPart(new File([new Uint8Array(3)], "a.mp4", { type: "video/mp4" }), { fps: 5 })).toHaveProperty("video_metadata", { fps: 5 });
+  });
+});

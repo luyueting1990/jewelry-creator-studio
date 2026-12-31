@@ -66,7 +66,7 @@ export async function POST(request: Request) {
     if (!all.length) return Response.json({ error: "Add photos for each piece." }, { status: 400 });
     // The clean close-up first: it shows only the jewelry, sharp.
     const photos = [...all.filter((f) => f.name.includes("-clean")), ...all.filter((f) => !f.name.includes("-clean"))].slice(0, 4);
-    const ps = await Promise.all(photos.map(fileToPart));
+    const ps = await Promise.all(photos.map((f) => fileToPart(f)));
     productParts.push(...ps);
     if (i === 0) photos.forEach((f, k) => !f.name.includes("-clean") && wornParts.push(ps[k]));
     const kind = mismatched.has(i) ? "mismatched earring pair" : type;

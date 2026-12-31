@@ -52,7 +52,7 @@ export async function POST(request: Request) {
 
   try {
     const strips = form.getAll("strip").filter((f): f is File => f instanceof File && f.type.startsWith("image/")).slice(0, 14);
-    const seen: Part[] = [await fileToPart(reference, videoFps(measured?.seconds ?? 15))];
+    const seen: Part[] = [await fileToPart(reference, { fps: videoFps(measured?.seconds ?? 15) })];
     for (const [i, strip] of strips.entries()) seen.push({ text: `Shot ${i + 1}, first, middle and last moment:` }, await fileToPart(strip));
     const ask = { one, pieces, noModel, model, measured, notes };
 

@@ -97,7 +97,9 @@ export async function POST(request: Request) {
   // earring is the real one and is never redrawn. Wider shots still draw the scene from the references.
   const closeUp = /close[- ]?up|macro|on her ear|ear fills|fill(s)? the frame/i.test(shot);
   let base: Part | null = null;
-  if (closeUp && !alone && !stage && !startFrameFile && types.data.length === 1 && types.data[0] === "earring" && wornParts.length) {
+  // "What should change?": the picture as it is, so only what the user asks for is redrawn.
+  const now = fix ? files(form, "now")[0] : undefined;
+  if (closeUp && !now && !alone && !stage && !startFrameFile && types.data.length === 1 && types.data[0] === "earring" && wornParts.length) {
     const pick = (await generateJson(
       [...wornParts, { text: `Which of these ${wornParts.length} photos shows the earring worn on an ear the largest and sharpest? Reply JSON {"index": n} with n from 0, or {"index": -1} if none shows it worn.` }],
       { temperature: 0 },
@@ -116,6 +118,7 @@ export async function POST(request: Request) {
   // A shot that is the same frame as another (a reveal: same hand, same earring, same spot, only the model added
   // or removed) is drawn as an edit of that still, so everything else stays identical across the cut.
   const same = files(form, "same")[0];
+  if (now) parts.push({ text: `THE PICTURE NOW: the user likes this picture except for one thing. Edit THIS photo and give it back the same, pixel for pixel where possible: the same camera, framing, place, light, person, face, hair, pose, clothes, hands and jewelry. Change ONLY this: "${fix}". The Shot already says how it should look. Where something gets smaller or goes away, show the real scene behind it:` }, await fileToPart(now));
   if (same && change && stage !== "before") {
     parts.push({ text: `THE SAME TAKE, earlier: this photo is this shot's first moment, before ${change.from} changes. Edit THIS photo. Keep the camera, framing, place, light, the person, her pose and look, ${stage === "after" ? `and the clothes exactly the same, pixel for pixel where possible. Hands stay too, unless the Shot says they let go or leave: then show them the way they end up, or gone. Change ONLY that and ${change.from}:` : `the clothes, and every hand and finger exactly the same, pixel for pixel where possible. Change ONLY ${change.from}:`}` }, await fileToPart(same));
   } else if (same) parts.push({ text: "SAME FRAME: this exact photo is the other side of a hard cut. Keep the camera, framing, background, light, any hand, how it holds the jewelry, and the jewelry itself exactly the same, pixel for pixel where possible. Change ONLY what the Shot says changes (for example: the model is now there, or not there yet):" }, await fileToPart(same));
@@ -183,7 +186,7 @@ export async function POST(request: Request) {
   const charged = !(uid && checkVideoPass(uid, String(form.get("pass") ?? "")));
   if (charged) {
     // Only a first picture may start a new video: a picture that follows another one must never be charged as a whole video.
-    const follows = Boolean(fix) || ["anchor", "start", "same"].some((k) => files(form, k).length);
+    const follows = Boolean(fix) || ["anchor", "start", "same", "now"].some((k) => files(form, k).length);
     if (follows && uid && !(await currentUserIsOwner().catch(() => false))) return Response.json({ error: "This video is more than a day old, so its pictures can't be changed any more. Make a new video to change them." }, { status: 403 });
     const refused = await chargeCredits(VIDEO_SHOOTS, "video");
     if (refused) return refused;

@@ -153,3 +153,27 @@ describe("scenes with only a hand", () => {
     expect((await make("She turns her head", [])).text).not.toContain("NOBODY IS IN THIS PICTURE");
   });
 });
+
+describe("changing one thing in a picture", () => {
+  const ask = async (extra: Record<string, string | File>) => {
+    sent.parts = [];
+    const form = new FormData();
+    form.set("types", '["earring"]');
+    form.set("brief", JSON.stringify({ lighting: "day", framing: "close", pose: "still", background: "street", palette: ["red"], mood: "joyful", camera: "static" }));
+    form.set("shot", "Close-up of her ear, she is wearing the earring");
+    form.set("pass", "p");
+    form.append("product0", pic("p.jpg", "PRODUCT"));
+    Object.entries(extra).forEach(([k, v]) => form.set(k, v));
+    const res = await POST(new Request("http://x/api", { method: "POST", body: form }));
+    return { status: res.status, text: JSON.stringify(sent.parts) };
+  };
+  it("edits the picture as it is and says only what to change", async () => {
+    const r = await ask({ fix: "longer hair", now: pic("now.jpg", "NOWPIC") });
+    expect(r.status).toBe(200);
+    expect(r.text).toContain(b64("NOWPIC"));
+    expect(r.text).toContain('Change ONLY this: \\"longer hair\\"');
+  });
+  it("ignores the picture when nothing is asked", async () => {
+    expect((await ask({ now: pic("now.jpg", "NOWPIC") })).text).not.toContain(b64("NOWPIC"));
+  });
+});

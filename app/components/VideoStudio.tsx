@@ -20,7 +20,8 @@ import { readColors, type Stretch } from "@/lib/read-colors";
 import { filmTimes, type Problem } from "@/lib/one-run";
 import { CHANGE_SECONDS, findChange, type Stage } from "@/lib/change";
 import { namedParts, partLabel, withoutPart } from "@/lib/which-part";
-import { frameFrom, framePartner, nobodyIn } from "@/lib/who";
+import { frameFrom, framePartner, namesJewelry, nobodyIn } from "@/lib/who";
+import { MAX_NOTE, drawFrom, type PictureChange } from "@/lib/change-pictures";
 import { movesForPlan, nudgeToMatch, sharedFrame, shotStarts, type MovePoint, type ReelMeasure } from "@/lib/reel-motion";
 import { addNote, readNotes, saveNotes } from "@/lib/reel-notes";
 import { grabMoment, measureVideo, watchReel } from "@/lib/watch-reel";
@@ -142,6 +143,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const [picked, setPicked] = useState<number[]>([]);
   // The app found that a revision needs more than one scene, so it waits for the user to agree to the price.
   const [askPrice, setAskPrice] = useState(false);
+  // "What should change?" under the pictures, before anything is filmed.
+  const [pictureNote, setPictureNote] = useState("");
+  const [changing, setChanging] = useState("");
+  const [changed, setChanged] = useState("");
   const promptBox = useRef<HTMLTextAreaElement | null>(null);
   const lastShot = useRef(0); // the shot box the user typed in last
   const timers = useRef<number[]>([]);
@@ -491,7 +496,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     currentPass: string,
     startOf?: Blob,
     same?: Blob,
-    more: { stage?: Stage; fix?: string; prompt?: string } = {},
+    more: { stage?: Stage; fix?: string; prompt?: string; /** The picture as it is, to change one thing in it. */ now?: Blob } = {},
   ): Promise<{ still: Still; pass: string }> {
     if (!directForm || !plan) throw new Error("Plan the mini movie first.");
     const text = more.prompt ?? plan.shots[i].prompt;
@@ -507,10 +512,11 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     if (anchor) form.append("anchor", new File([anchor], "anchor.jpg", { type: "image/jpeg" }));
     if (startOf) form.append("start", new File([startOf], "start.jpg", { type: "image/jpeg" }));
     if (same) form.append("same", new File([same], "same.jpg", { type: "image/jpeg" }));
+    if (more.now) form.append("now", new File([more.now], "now.jpg", { type: "image/jpeg" }));
     // A picture drawn from its partner's already shows what that scene took from a help photo: sent again, it would be redrawn in another spot.
     const texts = plan.shots.map((x) => plainText(x.prompt));
     const partner = same ? plan.shots[framePartner(texts, i)]?.prompt ?? "" : "";
-    const helps = more.stage ? [] : helpPhotos.filter((h) => mentions(text, h.name) && !mentions(partner, h.name));
+    const helps = more.stage ? [] : helpPhotos.filter((h) => mentions(text, h.name) && !mentions(partner, h.name) && (!more.now || mentions(more.fix ?? "", h.name)));
     helps.forEach((h) => form.append("help", h.file));
     form.set("helpNames", JSON.stringify(helps.map((h) => h.name)));
     const res = await fetch("/api/video/keyframe", { method: "POST", body: form });
@@ -550,15 +556,15 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   }
 
   /** Makes the end frame for shot i from its approved start, then stores both. */
-  async function withEnd(i: number, start: Still, currentPass: string): Promise<Still> {
+  async function withEnd(i: number, start: Still, currentPass: string, prompt = plan?.shots[i]?.prompt ?? ""): Promise<Still> {
     if (!start.blob) return start;
-    if (findChange(plan?.shots[i]?.prompt ?? "")) return withChange(i, start, currentPass);
+    if (findChange(prompt)) return withChange(i, start, currentPass, prompt);
     // A Reel is filmed in one go from its start pictures, so no end pictures are needed (or paid for).
     if (plan?.exact) return { ...start, busy: false };
     // A close-up's start is the brand's real photo, edited; a drawn end frame would redraw the earring, so it animates from the start alone.
-    if (/close[- ]?up|macro|on her ear|ear fills|fill(s)? the frame/i.test(plan?.shots[i]?.prompt ?? "")) return { ...start, busy: false };
+    if (/close[- ]?up|macro|on her ear|ear fills|fill(s)? the frame/i.test(prompt)) return { ...start, busy: false };
     try {
-      const r = await requestStill(i, null, currentPass, start.blob);
+      const r = await requestStill(i, null, currentPass, start.blob, undefined, { prompt });
       return r.still.image && r.still.blob ? { ...start, end: { image: r.still.image, blob: r.still.blob } } : start;
     } catch {
       return { ...start, end: null }; // the shot still works from its start frame alone
@@ -645,6 +651,85 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       setStills((all) => all && all.map((s, j) => (j === i ? done : s)));
     } catch (e) {
       setStills((all) => all && all.map((s, j) => (j === i ? { ...s, busy: false, error: e instanceof Error ? e.message : "Failed" } : s)));
+    }
+  }
+
+  /** "Smaller bag, fewer flowers": rewrites every scene the sentence is about and changes only those pictures. Nothing is filmed. */
+  async function changePictures() {
+    const note = pictureNote.trim();
+    if (!note || !plan || !stills || changing || stills.some((s) => s.busy)) return;
+    setChanged("");
+    setChanging("Finding the scenes this is about…");
+    try {
+      const res = await fetch("/api/video/change-pictures", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note, shots: plan.shots.map((x) => ({ prompt: x.prompt, seconds: x.seconds })) }),
+      });
+      const json = (await res.json()) as { changes?: PictureChange[]; error?: string };
+      if (!res.ok || !json.changes) throw new Error(json.error ?? "That didn't work. Try again.");
+      const changes = json.changes;
+      if (!changes.length) {
+        setChanged("That is about how a scene moves, not its picture. Change its Movement text below.");
+        return;
+      }
+      const old = stills;
+      const names = `scene${changes.length > 1 ? "s" : ""} ${changes.map((c) => c.i + 1).join(", ").replace(/, (\d+)$/, " and $1")}`;
+      const from = drawFrom(changes, plan.shots.map((x) => x.prompt));
+      setPlan((p) => p && { ...p, shots: p.shots.map((x, j) => ({ ...x, prompt: changes.find((c) => c.i === j)?.prompt ?? x.prompt })) });
+      setStills((all) => all && all.map((s, j) => (changes.some((c) => c.i === j) ? { ...s, busy: true, error: undefined, clip: undefined } : s)));
+      setChanging(`Changing ${names}… (about a minute)`);
+      const texts = plan.shots.map((x) => plainText(x.prompt));
+      const anchorFor = (i: number) => old.find((s, j) => j !== i && s.blob && !nobodyIn(texts[j]))?.blob ?? null;
+      const fresh: Record<number, Still> = {};
+      let failed = 0;
+      const change = async (c: PictureChange) => {
+        const was = old[c.i];
+        try {
+          let still = was;
+          if (c.start || !was.blob) {
+            const k = from.get(c.i) ?? -1;
+            if (k >= 0 && !fresh[k]) throw new Error(`it has to match scene ${k + 1}, and that one didn't work`);
+            const twin = k < 0 ? undefined : ((k < c.i ? fresh[k]?.end?.blob : undefined) ?? fresh[k]?.blob ?? undefined);
+            // Wrong jewelry in a close-up starts again from the brand's own photo, not from the wrong picture.
+            const again = !was.blob || (/close[- ]?up|macro|on her ear/i.test(c.prompt) && namesJewelry(note));
+            const made = twin
+              ? await requestStill(c.i, fresh[k].blob, pass, undefined, twin, { prompt: c.prompt })
+              : again
+                ? await requestStill(c.i, anchorFor(c.i), pass, undefined, undefined, { prompt: c.prompt, fix: note })
+                : await requestStill(c.i, null, pass, undefined, undefined, { prompt: c.prompt, fix: note, now: was.blob! });
+            setPass(made.pass);
+            keep(c.i + 1, made.still);
+            still = { ...made.still, mid: was.mid, end: was.end };
+            setStills((all) => all && all.map((s, j) => (j === c.i ? { ...still, busy: true } : s)));
+          }
+          if (findChange(c.prompt)) {
+            // Only the pictures in which the changed thing is seen are made again; the others still match, because nothing else moved.
+            const need = ([["middle", c.halfway || !was.mid], ["after", c.end || !was.end]] as const).filter(([, yes]) => yes).map(([stage]) => stage);
+            const made = await Promise.all(need.map(async (stage) => (await requestStill(c.i, null, pass, undefined, still.blob!, { stage, fix: c.start ? undefined : note, prompt: c.prompt })).still));
+            need.forEach((stage, n) => {
+              const picture = { image: made[n].image!, blob: made[n].blob! };
+              still = stage === "middle" ? { ...still, mid: picture } : { ...still, end: picture, warning: still.warning || made[n].warning };
+            });
+          } else if (c.start) still = await withEnd(c.i, { ...still, mid: null, end: null }, pass, c.prompt);
+          fresh[c.i] = { ...still, busy: false };
+          setStills((all) => all && all.map((s, j) => (j === c.i ? fresh[c.i] : s)));
+        } catch (e) {
+          failed++;
+          setStills((all) => all && all.map((s, j) => (j === c.i ? { ...was, busy: false, error: `This change didn't work, so the old picture is still here: ${e instanceof Error ? e.message : "try again"}` } : s)));
+        }
+      };
+      // The scenes another one is drawn from come first.
+      await Promise.all(changes.filter((c) => (from.get(c.i) ?? -1) < 0).map(change));
+      await Promise.all(changes.filter((c) => (from.get(c.i) ?? -1) >= 0).map(change));
+      if (!failed) {
+        setChanged(`Done: changed ${names}. Everything else stayed the same.`);
+        setPictureNote("");
+      }
+    } catch (e) {
+      setChanged(e instanceof Error ? e.message : "That didn't work. Try again.");
+    } finally {
+      setChanging("");
     }
   }
 
@@ -1261,6 +1346,40 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                         </div>
                       ))}
                     </div>
+                  )}
+                  {stills && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void changePictures();
+                      }}
+                      className="mt-4 rounded-xl border border-stone-200 bg-white p-3 sm:p-4"
+                    >
+                      <label htmlFor="picture-note" className="text-sm font-medium">
+                        What should change?
+                      </label>
+                      <div className="mt-2 flex gap-2">
+                        <input
+                          id="picture-note"
+                          value={pictureNote}
+                          onChange={(e) => setPictureNote(e.target.value)}
+                          disabled={Boolean(changing) || Boolean(cutting)}
+                          maxLength={MAX_NOTE}
+                          placeholder="A smaller bag, and longer hair"
+                          className="w-0 min-w-0 flex-1 rounded-lg border border-stone-300 px-3 py-2 text-sm outline-none focus:border-black disabled:text-stone-500"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!pictureNote.trim() || Boolean(changing) || Boolean(cutting) || stills.some((s) => s.busy)}
+                          className="shrink-0 rounded-full bg-black px-4 py-2 text-xs font-medium text-white disabled:opacity-40"
+                        >
+                          {changing ? "Working…" : "Change it (free)"}
+                        </button>
+                      </div>
+                      <p className="mt-2 text-xs text-stone-600" aria-live="polite">
+                        {changing || changed || "Say it in your own words. The app changes every scene it is about and leaves the rest alone."}
+                      </p>
+                    </form>
                   )}
                   <p className="mt-3 text-xs text-stone-600">
                     {!stills && reelMode

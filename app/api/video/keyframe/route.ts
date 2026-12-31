@@ -8,6 +8,7 @@ import { lookLine } from "@/lib/looks";
 import { nobodyIn, namesJewelry } from "@/lib/who";
 import { findChange, showsJewelry, untilChange, type Stage } from "@/lib/change";
 import { closeUpFromWornPhoto } from "@/lib/closeup";
+import { WORN, heldOrLying } from "@/lib/worn";
 import { MAX_HELP_PHOTOS, cleanName, mentions, plainText, pointAtPhotos } from "@/lib/help-photos";
 import { z } from "zod";
 
@@ -105,20 +106,28 @@ export async function POST(request: Request) {
   }
   const anchor = files(form, "anchor")[0];
   const startFrameFile = files(form, "start")[0];
-  // Close-ups start from the brand's own worn photo, edited around the earring (the way Kive does it), so the
-  // earring is the real one and is never redrawn. Wider shots still draw the scene from the references.
+  // Close-ups start from the brand's own worn photo: the piece in it is kept as it is and only the rest is painted,
+  // so it is the real one and is never redrawn. Wider shots still draw the scene from the references.
   const closeUp = /close[- ]?up|macro|on her ear|ear fills|fill(s)? the frame/i.test(shot);
   let base: Part | null = null;
+  // A close-up in which the AI has to draw the jewelry: the user is told, so they compare it with their piece.
+  let drawnNote = "";
   // "What should change?": the picture as it is, so only what the user asks for is redrawn.
   const now = fix ? files(form, "now")[0] : undefined;
-  if (closeUp && !now && !alone && !stage && !startFrameFile && types.data.length === 1 && types.data[0] === "earring" && wornParts.length) {
-    const pick = (await generateJson(
-      [...wornParts, { text: `Which of these ${wornParts.length} photos shows the earring worn on an ear the largest and sharpest? Reply JSON {"index": n} with n from 0, or {"index": -1} if none shows it worn.` }],
-      { temperature: 0 },
-    ).catch(() => null)) as { index?: number } | null;
-    // When this question can't be answered (the reader is busy), the first photo is used: a real photo beats a drawn earring.
-    const n = pick ? Number(pick.index) : 0;
-    if (Number.isInteger(n) && n >= 0 && n < wornParts.length) base = wornParts[n];
+  if (closeUp && jewelryShown && !now && !stage && !startFrameFile && types.data.length === 1) {
+    const type = types.data[0];
+    // A hand can wear a ring or a bracelet by itself; an earring or a necklace needs a person in the scene.
+    const worn = !noModel && !heldOrLying(plainText(written)) && !(alone && (type === "earring" || type === "necklace"));
+    if (worn && wornParts.length) {
+      const pick = (await generateJson(
+        [...wornParts, { text: `Which of these ${wornParts.length} photos shows the ${type} worn by a person (${WORN[type]}) the largest and sharpest? Reply JSON {"index": n} with n from 0, or {"index": -1} if none shows it worn.` }],
+        { temperature: 0 },
+      ).catch(() => null)) as { index?: number } | null;
+      // When this question can't be answered (the reader is busy), the first photo is used: a real photo beats a drawn piece.
+      const n = pick ? Number(pick.index) : 0;
+      if (Number.isInteger(n) && n >= 0 && n < wornParts.length) base = wornParts[n];
+    }
+    if (!base) drawnNote = worn ? `The AI drew your ${type} here, because none of your photos shows it being worn. Compare it with your real one, or add a photo of it being worn.` : `The AI drew your ${type} here. Compare it with your real one.`;
   }
   // A shot that is the same frame as another (a reveal: same hand, same earring, same spot, only the model added
   // or removed) is drawn as an edit of that still, so everything else stays identical across the cut.
@@ -197,22 +206,22 @@ export async function POST(request: Request) {
     if (refused) return refused;
   }
   try {
-    let warning = "";
-    // Close-up: keep the real earring pixel for pixel (masked edit of the brand's worn photo).
+    let warning = drawnNote;
+    // Close-up: keep the real piece pixel for pixel (masked edit of the brand's worn photo).
     if (base && "inline_data" in base) {
       const sceneText = [
         noModel ? "" : model.length ? "" : modelDescription ? `The model: ${modelDescription}.` : "",
         scene ? `Setting: ${scene}.` : "",
         `Look: ${look}. Mood: ${b.mood}.`,
         `Shot: ${plainText(written)}`,
-        // This path keeps the real earring and redraws the rest from words, so a help photo is put into words here.
+        // This path keeps the real piece and redraws the rest from words, so a help photo is put into words here.
         ...(await describeHelp(helps.map((h) => h.name), helpParts)),
         fix ? `Change requested: ${fix}.` : "",
       ].filter(Boolean).join(" ");
-      const exact = await closeUpFromWornPhoto(base.inline_data, sceneText).catch((e) => {
+      const exact = await closeUpFromWornPhoto(base.inline_data, sceneText, types.data[0]).catch((e) => {
         console.error("real close-up failed:", e instanceof Error ? e.message : e);
         // Never swap in a drawn earring without saying so: stop, and let the user decide.
-        throw new Error("The app couldn't keep your real earring in this close-up, so it didn't draw one. Press Redo to try again, or add your own photo for this scene under “Reuse a finished photo”.");
+        throw new Error(`The app couldn't keep your real ${types.data[0]} in this close-up, so it didn't draw one. Press Redo to try again, or add your own photo for this scene under “Reuse a finished photo”.`);
       });
       return Response.json({ image: exact, warning, exact: true, pass: charged && uid ? videoPass(uid) : String(form.get("pass") ?? "") });
     }

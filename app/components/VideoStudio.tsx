@@ -1400,7 +1400,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                             </button>
                           </div>
                           {s.image && s.error && <p className="text-xs text-amber-700">{s.error}</p>}
-                          {s.warning && <p className="text-xs text-amber-700">⚠️ Earring may differ: {s.warning}</p>}
+                          {s.warning && <p className="text-xs text-amber-700">⚠️ Your jewelry may differ: {s.warning}</p>}
                         </div>
                       ))}
                     </div>

@@ -1,10 +1,11 @@
 import { currentUserIsOwner } from "@/lib/credits";
 import { closeUpFromWornPhoto } from "@/lib/closeup";
+import { JewelryTypeSchema } from "@/lib/brief";
 import { z } from "zod";
 
 export const maxDuration = 120;
 
-const Body = z.object({ photo: z.string().startsWith("data:image/").max(8_000_000), scene: z.string().max(1500) });
+const Body = z.object({ photo: z.string().startsWith("data:image/").max(8_000_000), scene: z.string().max(1500), type: JewelryTypeSchema.default("earring") });
 
 /** Owner-only: try the masked close-up on one worn product photo (one EVF-SAM mask + one Flux Fill on fal). */
 export async function POST(request: Request) {
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
   const m = /^data:([^;]+);base64,(.+)$/.exec(body.data.photo);
   if (!m) return Response.json({ error: "Bad photo." }, { status: 400 });
   try {
-    return Response.json({ image: await closeUpFromWornPhoto({ mime_type: m[1], data: m[2] }, body.data.scene) });
+    return Response.json({ image: await closeUpFromWornPhoto({ mime_type: m[1], data: m[2] }, body.data.scene, body.data.type) });
   } catch (err) {
     return Response.json({ error: err instanceof Error ? err.message : "Close-up failed" }, { status: 502 });
   }

@@ -17,9 +17,10 @@ vi.mock("@/lib/gemini", async (real) => ({
 import { POST } from "../app/api/video/keyframe/route";
 
 const pic = (name: string, body: string) => new File([body], name, { type: "image/jpeg" });
-async function make(shot: string, helps: [string, string][]) {
+async function make(shot: string, helps: [string, string][], type = "earring", more: Record<string, string> = {}) {
   const form = new FormData();
-  form.set("types", '["earring"]');
+  form.set("types", JSON.stringify([type]));
+  Object.entries(more).forEach(([k, v]) => form.set(k, v));
   form.set("brief", JSON.stringify({ lighting: "day", framing: "close", pose: "still", background: "studio wall", palette: ["red"], mood: "joyful", camera: "static" }));
   form.set("shot", shot);
   form.set("pass", "p");
@@ -51,7 +52,7 @@ describe("scene pictures with help photos", () => {
   });
 });
 
-describe("close-ups keep the real earring", () => {
+describe("close-ups keep the real piece", () => {
   beforeEach(() => { sent.parts = []; sent.checks = []; sent.pick = { index: 0 }; sent.exact = null; });
   afterEach(() => { sent.pick = { index: -1 }; sent.exact = null; });
   it("uses the picture with the real earring", async () => {
@@ -66,6 +67,22 @@ describe("close-ups keep the real earring", () => {
     expect(r.json.error).toContain("couldn't keep your real earring");
     expect(sent.parts).toEqual([]);
   });
+  it.each([["ring", "Close-up of a hand, the ring catches the sun"], ["bracelet", "Close-up of her wrist with the bracelet"], ["necklace", "Close-up of the necklace on her neck"]])("does the same for a %s", async (type, shot) => {
+    sent.exact = "data:image/jpeg;base64,REAL";
+    expect((await make(shot, [], type)).json.image).toBe("data:image/jpeg;base64,REAL");
+    sent.exact = null;
+    const r = await make(shot, [], type);
+    expect(r.json.error).toContain(`couldn't keep your real ${type}`);
+    expect(sent.parts).toEqual([]);
+  });
+  it("tells the user when the AI has to draw it: held in a hand, or no model", async () => {
+    sent.exact = "data:image/jpeg;base64,REAL";
+    const held = await make("Close-up: a hand holds the ring up to the light", [], "ring");
+    expect(held.json.image).not.toContain("REAL");
+    expect(held.json.warning).toContain("drew your ring");
+    expect((await make("Close-up of the ring", [], "ring", { noModel: "1" })).json.warning).toContain("drew your ring");
+    expect((await make("Close-up. Nobody is there yet, only a hand with the earring", [])).json.warning).toContain("drew your earring");
+  });
   it("still uses the real photo when the reader is busy", async () => {
     sent.pick = null;
     sent.exact = "data:image/jpeg;base64,REAL";
@@ -76,6 +93,7 @@ describe("close-ups keep the real earring", () => {
     const r = await make("Close-up of her ear", []);
     expect(r.status).toBe(200);
     expect(sent.parts).not.toEqual([]);
+    expect(r.json.warning).toContain("none of your photos shows it being worn");
   });
 });
 

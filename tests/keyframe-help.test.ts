@@ -34,7 +34,7 @@ const b64 = (s: string) => Buffer.from(s).toString("base64");
 describe("scene pictures with help photos", () => {
   beforeEach(() => { sent.parts = []; sent.checks = []; });
   it("uses only the photos the scene mentions", async () => {
-    const r = await make("A hand holds @rose on the street", [["rose", "ROSEPIC"], ["background", "BACKPIC"]]);
+    const r = await make("A hand holds @rose next to her ear on the street", [["rose", "ROSEPIC"], ["background", "BACKPIC"]]);
     expect(r.json.error).toBeUndefined();
     expect(r.status).toBe(200);
     expect(r.text).toContain(b64("ROSEPIC"));

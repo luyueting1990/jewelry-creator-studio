@@ -1479,7 +1479,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                 <p className="text-xs text-stone-600" aria-live="polite">
                   {cutting ||
                     (saidParts.length && cut && saidParts.length < cut.shots.length
-                      ? `${askPrice ? "This change needs more than one scene. Tap a scene to leave it out, or press Fix it. " : ""}Only scene ${saidParts.map((i) => i + 1).join(" and ")} is filmed again. Everything else stays exactly the same.`
+                      ? `${askPrice ? "This change needs more than one scene. Tap a scene to leave it out, or press Fix it. " : ""}Only scene${saidParts.length > 1 ? "s" : ""} ${saidParts.map((i) => i + 1).join(" and ")} ${saidParts.length > 1 ? "are" : "is"} filmed again. Everything else stays exactly the same.`
                       : saidParts.length
                         ? `${askPrice ? "This change needs the whole video. Tap a scene to leave it out, or press Fix it. " : ""}The whole video is filmed again.`
                         : "Say which part, like “scene 2” or “at 3 seconds”, or tap it. If you don't, the app finds it. Everything else stays exactly the same.")}

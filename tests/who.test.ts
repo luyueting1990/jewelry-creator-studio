@@ -10,6 +10,8 @@ describe("who is in a scene", () => {
       "The off-camera hand holds the necklace. The model is not there yet.",
       "Someone’s hand lifts the bracelet, no person in the picture.",
       "No people, the earring lies on a marble table.",
+      "Nobody is there yet. The arm of whoever films holds the earring at the height where her ear will be.",
+      "Wide shot, no one in the picture, a hand holds up the ring.",
     ]) expect(nobodyIn(t), t).toBe(true);
   });
   it("keeps the person when the scene has one", () => {
@@ -21,6 +23,7 @@ describe("who is in a scene", () => {
       "Close-up of the earring catching the light.", // the app decides, as before
       "The hand lets go and the earring hangs from her ear.",
       "A woman's face, her hand on her neck, no other people around.",
+      "She stands still and nobody else moves.",
     ]) expect(nobodyIn(t), t).toBe(false);
   });
   it("sees whether the jewelry is named", () => {

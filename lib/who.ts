@@ -12,8 +12,12 @@ function withoutAbsent(text: string): string {
     .replace(new RegExp(`\\b(?:the\\s+)?(?:she|he|${PERSON})\\s+(?:(?:is|are|has|have)\\s+)?(?:not|isn['’]?t|aren['’]?t|hasn['’]?t)\\b[^.,;:]*`, "gi"), " ");
 }
 
+/** The text says it outright. */
+const EMPTY = /\b(?:nobody|no one|no person|no people)\s+(?:(?:else\s+)?(?:is|are|stands)\s+)?(?:there|here|yet|visible|in\s+(?:the\s+|this\s+)?(?:picture|frame|shot|scene|photo))\b/i;
+
 /** True when the scene shows only a hand, or nobody at all, by its own words. */
 export function nobodyIn(text: string): boolean {
+  if (EMPTY.test(text)) return true;
   const rest = withoutAbsent(text);
   if (THERE.test(rest)) return false;
   return /\b(?:hands?|fingers?|arms?)\b/i.test(rest) || rest !== text || /\bnobody\b/i.test(text);

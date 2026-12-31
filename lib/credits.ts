@@ -58,6 +58,26 @@ export async function chargeCredits(n: number, why: string): Promise<Response | 
   return null;
 }
 
+/**
+ * Charges 1 shoot for filming. `included` is the receipt of something already paid for that covers ONE film
+ * (the first film of a video, or the app's own second try): the first time it is used the film is free, after that
+ * every film is charged. The credit is added once per receipt by the database, so it can't be claimed twice.
+ */
+export async function chargeFilm(why: "film" | "revision", included?: string): Promise<Response | null> {
+  const user = await currentUser();
+  if (user && !isOwnerEmail(user.email) && included) {
+    const admin = supabaseAdmin();
+    if (admin) await admin.rpc("add_credits", { uid: user.id, n: 1, why: "film included", session: `included:${included}` });
+  }
+  return chargeCredits(1, why);
+}
+
+/** Gives the shoot back for a film that was charged but never came out. Works once per film. */
+export async function refundFilm(uid: string, filmId: string): Promise<void> {
+  const admin = supabaseAdmin();
+  if (admin) await admin.rpc("add_credits", { uid, n: 1, why: "film failed", session: `refund:${filmId}` });
+}
+
 /** Gives credits back when the paid call failed, so users don't pay for nothing. */
 export async function refundCredits(n: number, why: string) {
   const user = await currentUser();

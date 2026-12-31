@@ -1,7 +1,28 @@
 import type { MovePoint } from "./reel-motion";
 
 /** One piece of the finished video: `seconds` of a clip, starting at `from`. */
-export type Piece = { file: string; from: number; seconds: number };
+export type Piece = {
+  file: string;
+  from: number;
+  seconds: number;
+  /** Name of a .cube file that gives this piece the colors of the film around it. */
+  look?: string;
+  /** Moves the picture a little (fraction of the frame), so what stays in place across a cut really does. */
+  nudge?: { x: number; y: number };
+};
+
+/** A color table on 709 video, without shifting anything else. */
+const grade = (file: string) => `scale=in_color_matrix=bt709,format=gbrp,lut3d=file=${file},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p`;
+
+/** Shifts the picture and fills the thin empty edge with its own mirror image. */
+function nudged(p: Piece, w: number, h: number): string {
+  const even = (n: number) => 2 * Math.round(n / 2);
+  const x = even((p.nudge?.x ?? 0) * w);
+  const y = even((p.nudge?.y ?? 0) * h);
+  if (!x && !y) return "";
+  const [cw, ch] = [w - Math.abs(x), h - Math.abs(y)];
+  return `,crop=${cw}:${ch}:${Math.max(0, -x)}:${Math.max(0, -y)},pad=${w}:${h}:${Math.max(0, x)}:${Math.max(0, y)},fillborders=left=${Math.max(0, x)}:right=${Math.max(0, -x)}:top=${Math.max(0, y)}:bottom=${Math.max(0, -y)}:mode=mirror`;
+}
 
 /** The camera never moves the picture further than this (of the frame), so the zoom that hides the edges stays small. */
 const MOST = 0.15;
@@ -61,7 +82,7 @@ export function joinFilter(pieces: Piece[], moves: MovePoint[][], w: number, h: 
   const shots = pieces.map((p, i) => {
     const into = moves[i - 1] ?? [];
     const out = moves[i] ?? [];
-    const base = `[${i}:v]trim=start=${r(p.from, 3)}:duration=${r(p.seconds, 3)},setpts=PTS-STARTPTS,fps=${FPS},scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h},setsar=1`;
+    const base = `[${i}:v]trim=start=${r(p.from, 3)}:duration=${r(p.seconds, 3)},setpts=PTS-STARTPTS,fps=${FPS},scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h},setsar=1${nudged(p, w, h)}${p.look ? `,${grade(p.look)}` : ""}`;
     if (range === 0) return `${base},format=yuv420p[s${i}]`;
     const zoomed = `${base},scale=${zw}:${zh}:flags=bicubic`;
     const steps = Array.from({ length: Math.max(2, Math.ceil(p.seconds * 20) + 1) }, (_, k) => Math.min(p.seconds, k / 20));
@@ -75,5 +96,5 @@ export function joinFilter(pieces: Piece[], moves: MovePoint[][], w: number, h: 
     // Four positions per frame, blended: the same blur a real camera leaves when it swings.
     return `${zoomed},fps=${FPS * 4},${cam},tmix=frames=4,fps=${FPS},format=yuv420p[s${i}]`;
   });
-  return `${shots.join(";")};${pieces.map((_, i) => `[s${i}]`).join("")}concat=n=${pieces.length}:v=1:a=0${look ? `[cut];[cut]scale=in_color_matrix=bt709,format=gbrp,lut3d=file=${look},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p` : ""}[out]`;
+  return `${shots.join(";")};${pieces.map((_, i) => `[s${i}]`).join("")}concat=n=${pieces.length}:v=1:a=0${look ? `[cut];[cut]${grade(look)}` : ""}[out]`;
 }

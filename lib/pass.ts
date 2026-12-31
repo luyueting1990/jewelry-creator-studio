@@ -45,3 +45,26 @@ export function framePass(uid: string, imageHash: string): string {
 export function checkFramePass(uid: string, imageHash: string, pass: string | null | undefined): boolean {
   return Boolean(pass) && same(pass!, framePass(uid, imageHash));
 }
+
+/**
+ * Receipt for one submitted film. "first" films get one free second try when the app's own check finds a problem;
+ * "again" films (that second try) don't. Either can be refunded once if the film never comes out.
+ */
+export type FilmKind = "first" | "again";
+export function filmTicket(uid: string, filmId: string, kind: FilmKind): string {
+  return `${kind}.${sign(`film:${kind}:${uid}:${filmId}`)}`;
+}
+
+export function checkFilmTicket(uid: string, filmId: string, ticket: string | null | undefined): FilmKind | null {
+  const kind = (["first", "again"] as const).find((k) => ticket?.startsWith(`${k}.`));
+  return kind && same(ticket!, filmTicket(uid, filmId, kind)) ? kind : null;
+}
+
+/** Given by the check when it saw a serious problem: the next film of that video is on the app, once. */
+export function retryPass(uid: string, filmId: string): string {
+  return sign(`retry:${uid}:${filmId}`);
+}
+
+export function checkRetryPass(uid: string, filmId: string, pass: string | null | undefined): boolean {
+  return Boolean(pass) && same(pass!, retryPass(uid, filmId));
+}

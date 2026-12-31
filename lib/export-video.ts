@@ -66,7 +66,7 @@ export async function exportVideo(
 }
 
 /** One shot of the finished video: `seconds` of the clip at `url`, starting at `from` (0 when left out). */
-export type FilmPiece = { url: string; seconds: number; from?: number };
+export type FilmPiece = { url: string; seconds: number; from?: number; /** Color table (.cube text) for this piece only. */ cube?: string; nudge?: { x: number; y: number } };
 
 /**
  * Cuts the film: every shot trimmed to its exact length (to the frame) and joined with hard cuts, no audio.
@@ -85,6 +85,7 @@ export async function joinShots(pieces: FilmPiece[], opts: { moves?: MovePoint[]
   ff.on("log", log);
   ff.on("progress", progress);
   const [w, h] = opts.size ?? [720, 1280];
+  const extra: string[] = [];
   const files = new Map<string, string>(); // each clip is loaded once, even when several shots come from it
   try {
     for (const { url } of pieces) {
@@ -94,7 +95,10 @@ export async function joinShots(pieces: FilmPiece[], opts: { moves?: MovePoint[]
       await ff.writeFile(name, await fetchFile(url));
     }
     if (opts.cube) await ff.writeFile("vibe.cube", new TextEncoder().encode(opts.cube));
-    const parts = pieces.map((p) => ({ file: files.get(p.url)!, from: p.from ?? 0, seconds: p.seconds }));
+    const looks = pieces.map((p, i) => (p.cube ? `piece${i}.cube` : undefined));
+    for (const [i, p] of pieces.entries()) if (p.cube) await ff.writeFile(looks[i]!, new TextEncoder().encode(p.cube));
+    extra.push(...looks.filter((x): x is string => Boolean(x)));
+    const parts = pieces.map((p, i) => ({ file: files.get(p.url)!, from: p.from ?? 0, seconds: p.seconds, look: looks[i], nudge: p.nudge }));
     const code = await ff.exec([
       ...parts.flatMap((p) => ["-i", p.file]),
       "-filter_complex",
@@ -108,7 +112,7 @@ export async function joinShots(pieces: FilmPiece[], opts: { moves?: MovePoint[]
   } catch (e) {
     throw e instanceof Error ? e : new Error(String((e as { message?: string })?.message ?? e));
   } finally {
-    for (const f of [...files.values(), "movie.mp4", ...(opts.cube ? ["vibe.cube"] : [])]) await ff.deleteFile(f).catch(() => {});
+    for (const f of [...files.values(), "movie.mp4", ...(opts.cube ? ["vibe.cube"] : []), ...extra]) await ff.deleteFile(f).catch(() => {});
     ff.off("log", log);
     ff.off("progress", progress);
   }

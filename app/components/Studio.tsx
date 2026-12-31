@@ -594,7 +594,7 @@ export function Studio() {
             </>
           ) : (
             <p className="mt-3 text-xs text-stone-500">
-              Made straight from your jewelry photos, with no photo shoot first. 1 shoot per video; remakes with a new style are free.
+              Made straight from your jewelry photos, with no photo shoot first. 1 shoot per video, and 1 shoot for each revision after that.
             </p>
           )}
           {makeMode === "photos" && (

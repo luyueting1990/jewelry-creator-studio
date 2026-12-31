@@ -1,12 +1,12 @@
 import { checkLimitUnlessOwner } from "@/lib/limits";
-import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
+import { chargeFilm, currentUserId, refundCredits } from "@/lib/credits";
 import { BriefSchema, JewelryTypeSchema, MAX_PIECES, hasVideoReference, listPieces, maxPiecesFor } from "@/lib/brief";
 import { describePiece, generateImage, hasGeminiKey, type Part } from "@/lib/gemini";
 import { makeGeminiVideoFrom, type VideoInput } from "@/lib/gemini-video";
 import { hasFalKey, submitReferenceVideo } from "@/lib/fal";
 import { MOTIONS, cameraLine } from "@/lib/motion";
 import { directVideo } from "@/lib/director";
-import { checkShootPass, shootPass } from "@/lib/pass";
+import { checkShootPass, filmTicket, shootPass } from "@/lib/pass";
 import { WORN } from "@/lib/worn";
 import { z } from "zod";
 
@@ -25,7 +25,7 @@ async function image(file: File): Promise<VideoInput> {
 
 /**
  * Video mode: a 5-second video made straight from the jewelry photos (plus model and outfit),
- * with no photo shoot first. 1 credit; remakes within 24 hours are free with the returned pass.
+ * with no photo shoot first. 1 credit per video, revisions too.
  */
 export async function POST(request: Request) {
   const limited = await checkLimitUnlessOwner(request, "video");
@@ -136,11 +136,10 @@ export async function POST(request: Request) {
   });
 
   const uid = await currentUserId();
-  const charged = !(uid && checkShootPass(uid, String(form.get("pass") ?? "")));
-  if (charged) {
-    const refused = await chargeCredits(1, "video");
-    if (refused) return refused;
-  }
+  const pass = String(form.get("pass") ?? "");
+  const again = Boolean(uid && checkShootPass(uid, pass));
+  const refused = await chargeFilm(again || revision ? "revision" : "film");
+  if (refused) return refused;
   try {
     if (hasFalKey() && elementUrls.length) {
       const finalText = (input[input.length - 1] as { text: string }).text;
@@ -188,12 +187,12 @@ export async function POST(request: Request) {
         shots: plan?.shots.map((x) => ({ ...x, prompt: x.prompt.replace(/the jewelry/gi, tags) })),
         seconds: secs,
       });
-      return Response.json({ id: falId, demo: false, concept: plan?.concept, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
+      return Response.json({ id: falId, ticket: uid ? filmTicket(uid, falId, "again") : undefined, demo: false, concept: plan?.concept, pass: !again && uid ? shootPass(uid) : pass });
     }
     const id = `g-${await makeGeminiVideoFrom(input)}`;
-    return Response.json({ id, demo: false, concept: plan?.concept, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
+    return Response.json({ id, demo: false, concept: plan?.concept, pass: !again && uid ? shootPass(uid) : pass });
   } catch (err) {
-    if (charged) await refundCredits(1, "video failed");
+    await refundCredits(1, "video failed");
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't make the video" }, { status: 502 });
   }
 }

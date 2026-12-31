@@ -4,6 +4,7 @@ import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces } from "@/lib/br
 import { checkJewelryMatch, describePiece, fileToPart, generateImage, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
 import { checkShootPass, shootPass } from "@/lib/pass";
 import { lookLine } from "@/lib/looks";
+import { findChange, showsJewelry, type Stage } from "@/lib/change";
 import { closeUpFromWornPhoto } from "@/lib/closeup";
 import { MAX_HELP_PHOTOS, cleanName, mentions, plainText, pointAtPhotos } from "@/lib/help-photos";
 import { z } from "zod";
@@ -48,6 +49,10 @@ export async function POST(request: Request) {
     .map((file, i) => ({ file, name: cleanName(helpNames[i] ?? "") }))
     .filter((h) => h.name && mentions(written, h.name));
   const shot = pointAtPhotos(written, helps.map((h) => h.name));
+  // A transformation is made only when this scene's own text asks for one ("the rose turns into the earring").
+  const change = findChange(plainText(written));
+  const stage: Stage | null = change ? (z.enum(["before", "middle", "after"]).catch("before").parse(form.get("stage")) as Stage) : null;
+  const jewelryShown = !change || showsJewelry(change, stage!);
   const concept = String(form.get("concept") ?? "").slice(0, 300);
   const fix = String(form.get("fix") ?? "").trim().slice(0, 300);
   const noModel = form.get("noModel") === "1";
@@ -72,6 +77,8 @@ export async function POST(request: Request) {
     productParts.push(...ps);
     if (i === 0) photos.forEach((f, k) => !f.name.includes("-clean") && wornParts.push(ps[k]));
     const kind = mismatched.has(i) ? "mismatched earring pair" : type;
+    // Before the change the jewelry isn't there yet, so its photos would only leak into the picture.
+    if (!jewelryShown) continue;
     parts.push({ text: `PIECE ${i + 1} (${kind}). The real product: copy it exactly, including HOW it sits on the body as the worn photos show (ignore the person in them):` }, ...ps);
     // The brand's confirmed description wins; otherwise the AI reads the photos.
     const confirmed = String(form.get(`description${i}`) ?? "").trim().slice(0, 900);
@@ -84,7 +91,7 @@ export async function POST(request: Request) {
   // earring is the real one and is never redrawn. Wider shots still draw the scene from the references.
   const closeUp = /close[- ]?up|macro|on her ear|ear fills|fill(s)? the frame/i.test(shot);
   let base: Part | null = null;
-  if (closeUp && !startFrameFile && types.data.length === 1 && types.data[0] === "earring" && wornParts.length) {
+  if (closeUp && !stage && !startFrameFile && types.data.length === 1 && types.data[0] === "earring" && wornParts.length) {
     const pick = (await generateJson(
       [...wornParts, { text: `Which of these ${wornParts.length} photos shows the earring worn on an ear the largest and sharpest? Reply JSON {"index": n} with n from 0, or {"index": -1} if none shows it worn.` }],
       { temperature: 0 },
@@ -103,7 +110,9 @@ export async function POST(request: Request) {
   // A shot that is the same frame as another (a reveal: same hand, same earring, same spot, only the model added
   // or removed) is drawn as an edit of that still, so everything else stays identical across the cut.
   const same = files(form, "same")[0];
-  if (same) parts.push({ text: "SAME FRAME: this exact photo is the other side of a hard cut. Keep the camera, framing, background, light, any hand, how it holds the jewelry, and the jewelry itself exactly the same, pixel for pixel where possible. Change ONLY what the Shot says changes (for example: the model is now there, or not there yet):" }, await fileToPart(same));
+  if (same && change && stage !== "before") {
+    parts.push({ text: `THE SAME TAKE, earlier: this photo is this shot's first moment, before ${change.from} changes. Edit THIS photo. Keep the camera, framing, place, light, the person, her pose and look, the clothes, and every hand and finger exactly the same, pixel for pixel where possible. Change ONLY ${change.from}:` }, await fileToPart(same));
+  } else if (same) parts.push({ text: "SAME FRAME: this exact photo is the other side of a hard cut. Keep the camera, framing, background, light, any hand, how it holds the jewelry, and the jewelry itself exactly the same, pixel for pixel where possible. Change ONLY what the Shot says changes (for example: the model is now there, or not there yet):" }, await fileToPart(same));
   // End frame: the same shot a moment later, drawn from its approved start frame.
   const startFrame = startFrameFile;
   if (startFrame) parts.push({ text: "START FRAME of this same shot (approved). Keep the same model, face, hair, makeup, outfit, jewelry, place, light and color grade:" }, await fileToPart(startFrame));
@@ -121,30 +130,40 @@ export async function POST(request: Request) {
   );
 
   const wearing = listPieces(types.data.map((type) => ({ type })));
+  /** Which moment of the transformation this picture is. */
+  const moment =
+    !change || !stage
+      ? ""
+      : stage === "before"
+        ? `THIS PICTURE IS THE MOMENT BEFORE THE CHANGE, and that overrides the Shot: later ${change.from} becomes ${change.to}, but nothing has changed yet. Show ${change.from} complete, real, natural and at its real size, exactly where the Shot puts it and held or placed the way the Shot says. ${jewelryShown ? "" : `There is NO jewelry anywhere in this picture: not in the hand, not on her ears, neck or fingers, and no sign of ${change.to}.`}`
+        : stage === "middle"
+          ? `THIS PICTURE IS HALFWAY THROUGH THE CHANGE, and that overrides the Shot and every size rule: ${change.from} is becoming ${change.to}. It is ONE single object, exactly where it was, still held or resting exactly the same way, with a size in between the two. One end already has the real material, color and shape of ${change.to}; the other end is still ${change.from}; in between, one flows into the other without an edge, as in a film where it really happens in front of the camera. Not two objects, not a see-through overlay, nothing floating, no smoke, sparkles or light effects.`
+          : `THIS PICTURE IS THE MOMENT THE CHANGE IS FINISHED, and that overrides the Shot: ${change.from} is completely gone and ${change.to} is there instead, exactly where the Shot says it ends up; when the Shot doesn't say, exactly where ${change.from} was, held or resting the same way, at its own real size.${jewelryShown ? "" : " There is no jewelry in this picture any more."}`;
   const prompt = [
     startFrame
       ? `The CLOSING frame of one shot in a vertical 9:16 jewelry fashion film${concept ? ` ("${concept}")` : ""}, about two seconds after the START FRAME: the action in the Shot has happened and the camera has continued its move. A real, photorealistic photo, tack-sharp. If she turns toward the camera in this shot, her face is clearly visible here.`
       : `The opening frame of one shot in a vertical 9:16 jewelry fashion film${concept ? ` ("${concept}")` : ""}. A real, photorealistic photo, shot on a high-end cinema camera, tack-sharp.`,
     `SHOT (the most important instruction; it may be written casually by the user, so read its intent, and it overrides every default below: who is in frame, whether a person appears at all, where the jewelry is (worn, held in a hand, lying somewhere), time of day and light): ${shot}`,
+    moment,
     "Follow the Shot's shot size, lens, angle and action exactly; a wide shot shows her full body or at least from the knees up, a macro fills the frame with the jewelry.",
     noModel
       ? `No person: ${wearing} styled in the scene${scene ? `. Setting: ${scene}` : ""}.`
-      : `Unless the Shot says no person is in frame or only names a hand, a model wearing ${wearing}.${!model.length && modelDescription ? ` The model is an AI-generated person: ${modelDescription}. Match this description exactly (hair color, skin, face, outfit), even if an earlier still shows no person.` : ""}`,
+      : `Unless the Shot says no person is in frame or only names a hand, a model${change ? "" : ` wearing ${wearing}`}.${!model.length && modelDescription ? ` The model is an AI-generated person: ${modelDescription}. Match this description exactly (hair color, skin, face, outfit), even if an earlier still shows no person.` : ""}`,
     `Look (unless the Shot says otherwise, e.g. daytime instead of night): ${look}. Mood: ${b.mood}.`,
     helps.length
       ? `This Shot uses ${helps.map((h) => `HELP PHOTO "${h.name}"`).join(" and ")}: it must be clearly recognizable. A place from a HELP PHOTO replaces the look's and the ANCHOR's background. If the Shot is only about an object from a HELP PHOTO and names no jewelry and no person, show only what the Shot says and leave the jewelry out.`
       : "",
-    "The PIECE jewelry is the hero: copy it from its photos, never redesign it. Keep the same parts and exactly how they sit on the ear, as in the worn product photos (for example a front piece on the lobe with a post through the piercing and a part hanging from behind the lobe stays exactly that way; never turn it into a hook earring or a dangle hanging under the front piece), the same silhouette, every line and opening, colors, metal and proportions and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
+    !jewelryShown ? "" : "The PIECE jewelry is the hero: copy it from its photos, never redesign it. Keep the same parts and exactly how they sit on the ear, as in the worn product photos (for example a front piece on the lobe with a post through the piercing and a part hanging from behind the lobe stays exactly that way; never turn it into a hook earring or a dangle hanging under the front piece), the same silhouette, every line and opening, colors, metal and proportions and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
     ...blueprints,
-    "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
-    closeUp ? "In this close-up the jewelry is large: it fills at least a quarter of the frame, tack-sharp, every detail visible." : "",
-    noModel ? "" : "Unless the Shot says the jewelry is held or placed somewhere: earrings are worn on her ears (both ears if visible), placed exactly as in the worn product photos, at true size, never floating. When the Shot says a hand holds an earring, the hand holds exactly what the Shot says, the way the Shot says, at true size. When the Shot shows her AND a hand holding earrings (a reveal), she ALSO wears the same earrings on her ears: frame her close enough (head and shoulders or closer), hair tucked behind her ears, so the earrings on her ears are clearly visible and in focus, as well as the pair in the hand.",
-    `Each PIECE keeps its own type (${types.data.join(", ")}): never turn it into a different kind of jewelry (an earring never becomes a ring or pendant).`,
-    noModel || types.data.some((t) => t === "ring" || t === "bracelet")
+    !jewelryShown ? "" : "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
+    closeUp && !change ? "In this close-up the jewelry is large: it fills at least a quarter of the frame, tack-sharp, every detail visible." : "",
+    noModel || change ? "" : "Unless the Shot says the jewelry is held or placed somewhere: earrings are worn on her ears (both ears if visible), placed exactly as in the worn product photos, at true size, never floating. When the Shot says a hand holds an earring, the hand holds exactly what the Shot says, the way the Shot says, at true size. When the Shot shows her AND a hand holding earrings (a reveal), she ALSO wears the same earrings on her ears: frame her close enough (head and shoulders or closer), hair tucked behind her ears, so the earrings on her ears are clearly visible and in focus, as well as the pair in the hand.",
+    jewelryShown ? `Each PIECE keeps its own type (${types.data.join(", ")}): never turn it into a different kind of jewelry (an earring never becomes a ring or pendant).` : "",
+    noModel || change || types.data.some((t) => t === "ring" || t === "bracelet")
       ? ""
       : "Her hands, fingers and wrists never WEAR jewelry (no rings, no bracelets). Unless the Shot says the hand holds the earrings, a hand in the shot frames her face or ear so the earring on her ear stays clearly visible.",
-    noModel || startFrame ? "" : "If her face appears at any point in this shot (she turns toward the camera, looks up, a reveal), it is already visible in this first frame, at least in profile: never start on the back of her head and reveal her face later.",
-    "Natural skin texture, natural hands. The pose is mid-movement (caught in motion), not a stiff posed portrait. No text, logos, graphics or effects.",
+    noModel || startFrame || (stage && stage !== "before") ? "" : "If her face appears at any point in this shot (she turns toward the camera, looks up, a reveal), it is already visible in this first frame, at least in profile: never start on the back of her head and reveal her face later.",
+    `Natural skin texture, natural hands. ${stage && stage !== "before" ? "" : "The pose is mid-movement (caught in motion), not a stiff posed portrait. "}No text, logos, graphics or effects.`,
     fix ? `Change requested by the user: ${fix}.` : "",
   ]
     .filter(Boolean)
@@ -176,14 +195,15 @@ export async function POST(request: Request) {
       if (exact) return Response.json({ image: exact, warning, exact: true, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
     }
     let image = await generateImage([...baseParts, ...parts, { text: prompt }], "9:16");
-    const check = await checkJewelryMatch(productParts, image, helps.length ? shot : undefined).catch(() => null);
+    // The half-changed thing and a picture without the jewelry can't match the product photos, so only real ones are checked.
+    const check = !jewelryShown || stage === "middle" ? null : await checkJewelryMatch(productParts, image, helps.length || change ? shot : undefined).catch(() => null);
     if (check?.major) {
       // One redraw that names exactly what was wrong.
       image = await generateImage(
         [...parts, { text: `${prompt}\nA previous attempt got the jewelry wrong: ${check.problems}. Fix that: match the PIECE photos exactly.` }],
         "9:16",
       );
-      const again = await checkJewelryMatch(productParts, image, helps.length ? shot : undefined).catch(() => null);
+      const again = await checkJewelryMatch(productParts, image, helps.length || change ? shot : undefined).catch(() => null);
       if (again?.major) warning = again.problems || "The jewelry may not match exactly. Try Redo.";
     }
     return Response.json({ image, warning, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });

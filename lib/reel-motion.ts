@@ -140,3 +140,27 @@ export function shotStarts(asked: number[], measure: ReelMeasure): number[] {
     return near.time;
   });
 }
+
+/** Two shots that share one frame may sit at most this far apart (of the frame) before it is a different framing. */
+const NUDGE = 0.06;
+
+/**
+ * How to move the picture after a cut so that what stays in place really stays there (the same hand, the same street).
+ * Nothing when the two pictures are already in line, don't match, or are too far apart to be the same frame.
+ */
+export function nudgeToMatch(before: GreyFrame, after: GreyFrame, w = GREY_W, h = GREY_H): { x: number; y: number } | undefined {
+  const s = shift(before, after, w, h);
+  const now = difference(before, after, w, h, 0, 0, 1);
+  if (s.changed > now * 0.85) return undefined; // moving it doesn't clearly help
+  const x = -s.dx / w;
+  const y = -s.dy / h;
+  if (Math.abs(x) > NUDGE || Math.abs(y) > NUDGE || Math.hypot(x, y) < 0.003) return undefined;
+  return { x: Math.round(x * 1e4) / 1e4, y: Math.round(y * 1e4) / 1e4 };
+}
+
+/** The shot whose exact frame this one shares ("same frame as shot 1"), counted from 0; -1 when it says nothing like that. */
+export function sharedFrame(prompt: string, i: number): number {
+  const m = /same (?:frame|framing|spot|place|position) as (?:in )?(?:shot |scene )?(\d)/i.exec(prompt);
+  if (m) return Number(m[1]) - 1 === i ? -1 : Number(m[1]) - 1;
+  return i > 0 && /identical frame|same framing|same frame|exact(?:ly)? (?:the )?same (?:spot|place|position)/i.test(prompt) ? i - 1 : -1;
+}

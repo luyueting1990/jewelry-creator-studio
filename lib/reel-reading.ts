@@ -51,7 +51,7 @@ Step 1 (for yourself), for every shot note:
 - The FIRST moment: framing (how close, from where), what is already in the picture, exactly where the hand or item sits in the frame, whose hand it is, who is already there and in what pose, and what touches what.
 - What really moves after that, and what stays still. A held pose is a held pose.
 - At each cut: what stays in exactly the same place, and what is suddenly different.
-Describe only what you see. Never add an arrival, a walk-in, a jump, a reaction or an extra beat that is not there, and never merge beats.
+Describe only what you see. Never add an arrival, a walk-in, a jump, a reaction, a transformation (one thing turning into another) or an extra beat that is not there, and never merge beats. Something that is swapped at a cut is a cut, not a transformation.
 Step 2: rewrite those shots for a jewelry brand, keeping the timing, order, cuts, framing and camera exactly. The item the Reel features becomes the brand's ${pieces}; call it "the ${one}" and never describe how it looks. ${noModel ? "There is no person: keep hands only if the Reel has them." : `The person in the Reel becomes the brand's model${model ? ` (${model})` : ""}; she wears the ${one} whenever the person in the Reel wears or uses the item.`}
 Write TWO plans, each one line per shot with real start and end seconds (10 seconds at most):
 - "shotForShot": the Reel's shots as they are, at most 6 lines. If the Reel repeats one trick in many places, keep its first rounds.
@@ -65,7 +65,7 @@ export function checkQuestion(plans: Plans, ask: Ask): string {
   return `Here are two plans someone wrote after watching this Reel, to remake it with a brand's ${ask.pieces}:
 ${JSON.stringify(plans)}
 ${measuredFacts(ask.measured)}
-Watch the Reel again and check every line against it, as a strict film editor. Look for: wrong start or end times; something said to happen that does not happen in the Reel (walking in, falling, turning, reacting); a person described as arriving when they are already in place at the first moment; the wrong framing or distance; a hand or item that moves in the plan but keeps its place in the Reel, or the other way round; a change at a cut that is missing or invented. The brand's ${ask.one} instead of the Reel's item is on purpose, and "hook" may end with its own swing and close-up of the ${ask.one}.
+Watch the Reel again and check every line against it, as a strict film editor. Look for: wrong start or end times; something said to happen that does not happen in the Reel (walking in, falling, turning, reacting); a person described as arriving when they are already in place at the first moment; the wrong framing or distance; a hand or item that moves in the plan but keeps its place in the Reel, or the other way round; a change at a cut that is missing or invented; one thing "turning into" another when the Reel only cuts. The brand's ${ask.one} instead of the Reel's item is on purpose, and "hook" may end with its own swing and close-up of the ${ask.one}.
 Correct every mistake and keep what is right, in the same style and shape. Never describe how the ${ask.one} looks.
 Return JSON {"shotForShot": [...], "hook": [...]} with the corrected plans.`;
 }

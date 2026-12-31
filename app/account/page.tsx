@@ -12,7 +12,20 @@ const REASON: Record<string, string> = {
   video: "Video",
   "shoot failed": "Refund: shoot failed",
   "video failed": "Refund: video failed",
+  film: "Video filmed",
+  "film included": "Filming included with your video",
+  revision: "Video revision",
+  "film failed": "Refund: filming failed",
+  "keyframe failed": "Refund: pictures failed",
 };
+
+/** The film that comes with a video is booked as +1 and -1: together they are nothing, so neither is shown. */
+function withoutPairs(events: CreditEvent[]): CreditEvent[] {
+  const included = events.filter((e) => e.reason === "film included");
+  const films = events.filter((e) => e.reason === "film");
+  const hide = new Set(included.slice(0, films.length).flatMap((e, i) => [e.id, films[i].id]));
+  return events.filter((e) => !hide.has(e.id));
+}
 
 export default function Account() {
   const supabase = supabaseBrowser();
@@ -95,7 +108,7 @@ export default function Account() {
           {balance ?? "–"} <span className="font-sans text-base font-normal text-stone-500">shoots left</span>
         </p>
         <p className="mt-1 text-xs text-stone-500">
-          1 shoot = 4 photos or 1 video. Regenerating a photo or revising a video is included (3 times each).
+          1 shoot = 4 photos, 1 video, or 1 video revision (the whole video or one part of it). Regenerating a photo is included (3 times), and so is changing a video&apos;s colors.
         </p>
         <h3 id="buy" className="mt-5 text-sm font-semibold">Buy more shoots</h3>
         <div className="mt-2 grid gap-3 sm:grid-cols-3">
@@ -121,7 +134,7 @@ export default function Account() {
           <p className="mt-2 text-sm text-stone-500">No activity yet. New accounts start with 3 free shoots.</p>
         ) : (
           <ul className="mt-2 divide-y divide-black/5 text-sm">
-            {events.map((e) => (
+            {withoutPairs(events).map((e) => (
               <li key={e.id} className="flex justify-between gap-3 py-2">
                 <span>
                   {e.reason === "purchase" ? `Bought ${e.delta} shoots` : (REASON[e.reason] ?? e.reason)}

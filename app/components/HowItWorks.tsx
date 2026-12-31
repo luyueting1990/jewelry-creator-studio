@@ -8,7 +8,7 @@ const STEPS = [
   ["Add your jewelry", "Upload photos of your piece, or paste its link from your shop."],
   ["Choose who wears it", "Use your own photos, describe an AI model, or show the jewelry on its own."],
   ["Show a look you like", "Add a post or video for the style, or pick a trend. Not sure? Skip it and the AI decides."],
-  ["Get photos or a Reel", "Choose photos or an 8-second Reel. Don't love it? Remake it for free."],
+  ["Get photos or a Reel", "Choose photos or an 8-second Reel. Don't love a part? Change just that part."],
 ] as const;
 
 /** A short first-visit guide above the studio, which the visitor can close for good. */

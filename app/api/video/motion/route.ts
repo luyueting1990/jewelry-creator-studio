@@ -34,7 +34,7 @@ The brand's jewelry: ${listPieces(types.map((type) => ({ type })))}.
 For each shot write 2 or 3 short, plain sentences: what ${noModel ? "the jewelry, the light and any hand" : "she (or the hand)"} does from start to end, how the jewelry reacts, and what the camera does. Rules:
 - Follow the shot's own action and camera. Do not add people, places or a second action.
 - Real, lively, continuous movement at normal speed, like a candid phone video: never a frozen pose, slow motion or a sudden zoom.
-- Never describe what the jewelry looks like, and never ask for it to change.
+- Never describe what the jewelry looks like. Never add a transformation (one thing turning into another) unless the shot itself says one thing turns into another. When it does, say only that it changes by itself, smoothly, right where it is, while whatever holds it stays still until it is finished.
 - Write it so a shop owner can read it and change it easily.
 Return JSON {"motions": ["shot 1 movement", "shot 2 movement", ...]} with exactly ${shots.length} items.`,
         },

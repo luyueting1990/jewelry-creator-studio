@@ -50,3 +50,41 @@ describe("scene pictures with help photos", () => {
     expect(sent.checks[0][2]).toBeUndefined();
   });
 });
+
+describe("pictures of a transformation", () => {
+  const at = async (shot: string, stage?: string) => {
+    sent.parts = [];
+    sent.checks = [];
+    const form = new FormData();
+    form.set("types", '["earring"]');
+    form.set("brief", JSON.stringify({ lighting: "day", framing: "close", pose: "still", background: "studio wall", palette: ["red"], mood: "joyful", camera: "static" }));
+    form.set("shot", shot);
+    form.set("pass", "p");
+    if (stage) form.set("stage", stage);
+    form.append("product0", pic("p.jpg", "PRODUCT"));
+    if (stage && stage !== "before") form.append("same", pic("s.jpg", "STARTPIC"));
+    await POST(new Request("http://x/api", { method: "POST", body: form }));
+    return JSON.stringify(sent.parts);
+  };
+  const rose = "The rose turns into the earring in her hand";
+  it("shows only the rose first, without the jewelry", async () => {
+    const text = await at(rose);
+    expect(text).toContain("MOMENT BEFORE THE CHANGE");
+    expect(text).toContain("NO jewelry anywhere");
+    expect(text).not.toContain(b64("PRODUCT"));
+    expect(sent.checks).toHaveLength(0);
+  });
+  it("then one half-changed thing, then the real jewelry, both from the first picture", async () => {
+    const mid = await at(rose, "middle");
+    expect(mid).toContain("HALFWAY");
+    expect(mid).toContain(b64("PRODUCT"));
+    expect(mid).toContain(b64("STARTPIC"));
+    expect(sent.checks).toHaveLength(0);
+    const end = await at(rose, "after");
+    expect(end).toContain("CHANGE IS FINISHED");
+    expect(sent.checks).toHaveLength(1);
+  });
+  it("never happens when the scene doesn't say so", async () => {
+    expect(await at("A hand holds the earring", "middle")).not.toMatch(/HALFWAY|THE CHANGE/);
+  });
+});

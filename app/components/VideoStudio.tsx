@@ -6,7 +6,6 @@ import { exportVideo, joinShots, type FilmPiece, type Resolution } from "@/lib/e
 import { LOOKS } from "@/lib/looks";
 import { createShoot, saveShot } from "@/lib/library";
 import { PhotoPicker } from "./PhotoPicker";
-import { INCLUDED_REGENERATIONS } from "./ShotCard";
 import { ChipRow } from "./ChipRow";
 import { useOwner } from "./useOwner";
 import { ANGLES, MOTIONS, MOVES } from "@/lib/motion";
@@ -16,14 +15,16 @@ import { mentions, plainText, renameMentions, unknownMentions } from "@/lib/help
 import { HelpPhotos, type HelpPhoto } from "./HelpPhotos";
 import { ColorVibe, type PickedVibe } from "./ColorVibe";
 import { STRENGTHS, cubeFile, vibeChange, vibeWords } from "@/lib/color-vibe";
-import { readColors } from "@/lib/read-colors";
+import { readColors, type Stretch } from "@/lib/read-colors";
 import { filmTimes, type Problem } from "@/lib/one-run";
-import { movesForPlan, shotStarts, type MovePoint, type ReelMeasure } from "@/lib/reel-motion";
+import { CHANGE_SECONDS, findChange, type Stage } from "@/lib/change";
+import { namedParts, partLabel, withoutPart } from "@/lib/which-part";
+import { movesForPlan, nudgeToMatch, sharedFrame, shotStarts, type MovePoint, type ReelMeasure } from "@/lib/reel-motion";
 import { addNote, readNotes, saveNotes } from "@/lib/reel-notes";
-import { measureVideo, watchReel } from "@/lib/watch-reel";
+import { grabMoment, measureVideo, watchReel } from "@/lib/watch-reel";
 import { deleteOwnFormat, formatsFor, readOwnFormats, saveOwnFormat, type Format } from "@/lib/formats";
 
-type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string; concept?: string; /** Length in seconds, when it follows a Reel's own timing. */ length?: number; /** What the check still sees after its own fix. */ note?: string; /** The same film with other colors: free, so it doesn't use up a try. */ recolored?: boolean };
+type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string; concept?: string; /** Length in seconds, when it follows a Reel's own timing. */ length?: number; /** What the check still sees after its own fix. */ note?: string; /** The same film with other colors: free. */ recolored?: boolean; /** What it was cut from, so a part or the colors can be changed later. */ cut?: Cut };
 
 type Props = {
   /** The shot to animate, or null in video mode (made straight from the jewelry photos). */
@@ -53,6 +54,8 @@ type Still = {
   error?: string;
   /** The approved end frame: the clip moves from start to end, so her face is never invented. */
   end?: { image: string; blob: Blob } | null;
+  /** Halfway through a transformation, only when the scene's own text asks for one. */
+  mid?: { image: string; blob: Blob } | null;
   /** Its animated clip, kept so only redone stills are animated again. */
   clip?: string;
 };
@@ -74,7 +77,11 @@ async function toJpeg(dataUrl: string, width = 1080, quality = 0.9): Promise<{ u
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** motion: how the shot moves when it is filmed; the user sees and can change it next to the still. */
-type PlanShot = { prompt: string; seconds: number; motion?: string };
+type PlanShot = { prompt: string; seconds: number; motion?: string; /** Its length in the Reel, when a transformation needed a little more time. */ reel?: number };
+/** One scene of the finished video; `colorOf` is the film whose colors it must keep after a revision. */
+type CutPiece = FilmPiece & { colorOf?: { url: string; from: number; seconds: number } };
+/** Everything a finished video was cut from. The rest of a video stays exactly the same when one part of it is revised. */
+type Cut = { files: Map<string, Blob>; pieces: CutPiece[]; moves: MovePoint[][]; vibe: PickedVibe | null; shots: PlanShot[]; stills: Still[] };
 type Plan = { concept: string; shots: PlanShot[]; /** Shots timed by the user's own prompt: cut to exactly these lengths. */ exact?: boolean };
 
 const IDEAS = ["Slower push-in", "More sparkle on the jewelry", "Warmer golden light", "Model turns her head slowly"];
@@ -129,8 +136,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const [helpPhotos, setHelpPhotos] = useState<HelpPhoto[]>([]);
   // Optional second video or photo: only its light and colors are given to the finished video.
   const [vibe, setVibe] = useState<PickedVibe | null>(null);
-  // What the last video was cut from, so its colors can be changed again without filming (free).
-  const [cut, setCut] = useState<{ files: Map<string, Blob>; pieces: FilmPiece[]; moves: MovePoint[][]; vibe: PickedVibe | null } | null>(null);
+  // The scenes tapped under "Something wrong?"; empty means the text says it, or the app finds it.
+  const [picked, setPicked] = useState<number[]>([]);
   const promptBox = useRef<HTMLTextAreaElement | null>(null);
   const lastShot = useRef(0); // the shot box the user typed in last
   const timers = useRef<number[]>([]);
@@ -159,11 +166,20 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   }, [download]);
 
   const current = versions[view];
+  const cut = current?.cut ?? null;
   const busy = versions.some((v) => v.status === "processing");
   const owner = useOwner();
-  const left = owner ? Infinity : INCLUDED_REGENERATIONS + 1 - versions.filter((v) => !v.recolored).length;
 
-  function poll(id: string) {
+  /** The film really failed: the shoot goes back to the account. */
+  async function refund(id: string, ticket?: string): Promise<boolean> {
+    if (!ticket) return false;
+    const res = await fetch("/api/video/refund", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, ticket }) }).catch(() => null);
+    const json = (await res?.json().catch(() => null)) as { refunded?: boolean } | null;
+    window.dispatchEvent(new Event("jcs-credits-changed"));
+    return Boolean(json?.refunded);
+  }
+
+  function poll(id: string, ticket?: string) {
     const tick = async () => {
       const res = await fetch(`/api/video/${encodeURIComponent(id)}`);
       const json = await res.json();
@@ -171,7 +187,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         timers.current.push(window.setTimeout(tick, 4000));
         return;
       }
-      setVersions((all) => all.map((v) => (v.id === id ? { ...v, ...json } : v)));
+      const back = json.status === "failed" && (await refund(id, ticket));
+      setVersions((all) => all.map((v) => (v.id === id ? { ...v, ...json, ...(back ? { error: `${json.error ?? "it didn't come out"}. Your shoot was given back.` } : {}) } : v)));
     };
     timers.current.push(window.setTimeout(tick, 2000));
   }
@@ -232,6 +249,11 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     void readReel();
   }
 
+  /** A scene whose text asks for a transformation gets enough time to show it; every other scene keeps the Reel's timing. */
+  function planned(prompt: string, seconds: number): PlanShot {
+    return findChange(prompt) && seconds < CHANGE_SECONDS ? { prompt, seconds: CHANGE_SECONDS, reel: seconds } : { prompt, seconds };
+  }
+
   /** The user confirmed their prompt: make the video from exactly these lines. */
   function generateFromPrompt(film: boolean) {
     const shots = parseReelPrompt(reelPrompt);
@@ -242,7 +264,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     setError("");
     setStills(null);
     setStraight(film);
-    setPlan({ concept: "Made from your Reel prompt", shots: shots.map(({ prompt, seconds }) => ({ prompt, seconds })), exact: true });
+    setPlan({ concept: "Made from your Reel prompt", shots: shots.map(({ prompt, seconds }) => planned(prompt, seconds)), exact: true });
     setGenerate("stills");
   }
 
@@ -403,7 +425,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       });
       setRevision("");
       window.dispatchEvent(new Event("jcs-credits-changed"));
-      poll(json.id);
+      poll(json.id, json.ticket);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start the video.");
     } finally {
@@ -416,39 +438,38 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   );
 
   /** The color table that gives these clips the picked vibe; nothing when none is picked. */
-  async function vibeCube(clips: Blob[]): Promise<string | undefined> {
+  async function vibeCube(clips: Stretch[]): Promise<string | undefined> {
     if (!vibe) return undefined;
     const amount = STRENGTHS.find((s) => s.id === vibe.strength)!.amount;
     return cubeFile(vibeChange(await readColors(clips), vibe.colors, amount));
   }
 
-  /** Cuts the clips into the finished video, in the picked color vibe, and remembers them for a free color change later. */
-  async function cutVideo(files: Map<string, Blob>, pieces: FilmPiece[], moves: MovePoint[][], says: string): Promise<Blob> {
+  /** Cuts the clips into the finished video, in the picked color vibe. */
+  async function cutVideo({ files, pieces, moves }: Omit<Cut, "vibe">, says: string): Promise<Blob> {
     const urls = new Map([...files].map(([name, blob]) => [name, URL.createObjectURL(blob)]));
     try {
-      const cube = await vibeCube([...files.values()]);
+      const cube = await vibeCube(pieces.map((p) => ({ video: files.get(p.url)!, from: p.from ?? 0, seconds: p.seconds })));
       const blob = await joinShots(
-        pieces.map((p) => ({ ...p, url: urls.get(p.url)! })),
+        pieces.map(({ url, from, seconds: s, cube: own, nudge }) => ({ url: urls.get(url)!, from, seconds: s, cube: own, nudge })),
         { moves, cube, onProgress: (p) => setCutting(`${says} ${Math.round(p * 100)}%`) },
       );
-      setCut({ files, pieces, moves, vibe });
       return blob;
     } finally {
       urls.forEach((url) => URL.revokeObjectURL(url));
     }
   }
 
-  /** Gives the last video the vibe that is picked now, without filming again. */
+  /** Gives the video on screen the vibe that is picked now, without filming again. */
   async function recolor() {
-    if (!cut) return;
+    if (!cut || !current) return;
     setError("");
     setDownload(null);
     setCutting("Changing the colors…");
     try {
-      const blob = await cutVideo(cut.files, cut.pieces, cut.moves, "Changing the colors…");
+      const blob = await cutVideo(cut, "Changing the colors…");
       setVersions((all) => {
         setView(all.length);
-        return [...all, { ...(all[all.length - 1] ?? { demo: false }), id: `movie-${Date.now()}`, status: "done" as const, recolored: true, url: URL.createObjectURL(blob), revision: vibe ? `Colors of ${vibe.name}, ${vibe.strength}` : "Original colors" }];
+        return [...all, { ...current, cut: { ...cut, vibe }, id: `movie-${Date.now()}`, status: "done" as const, recolored: true, url: URL.createObjectURL(blob), revision: vibe ? `Colors of ${vibe.name}, ${vibe.strength}` : "Original colors" }];
       });
     } catch (e) {
       setError(`Couldn't change the colors: ${e instanceof Error ? e.message : String(e)}`);
@@ -460,11 +481,21 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   // Image-first mini movie (video mode with a plan): one approved still per shot, then each still is animated and cut together.
   const imageFirst = Boolean(directForm);
 
-  async function requestStill(i: number, anchor: Blob | null, currentPass: string, startOf?: Blob, same?: Blob): Promise<{ still: Still; pass: string }> {
+  async function requestStill(
+    i: number,
+    anchor: Blob | null,
+    currentPass: string,
+    startOf?: Blob,
+    same?: Blob,
+    more: { stage?: Stage; fix?: string; prompt?: string } = {},
+  ): Promise<{ still: Still; pass: string }> {
     if (!directForm || !plan) throw new Error("Plan the mini movie first.");
+    const text = more.prompt ?? plan.shots[i].prompt;
     const form = directForm();
     form.set("brief", JSON.stringify(brief));
-    form.set("shot", plan.shots[i].prompt);
+    form.set("shot", text);
+    if (more.stage) form.set("stage", more.stage);
+    if (more.fix) form.set("fix", more.fix);
     form.set("concept", plan.concept);
     form.set("look", look);
     if (vibe) form.set("vibe", vibeWords(vibe.colors));
@@ -472,7 +503,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     if (anchor) form.append("anchor", new File([anchor], "anchor.jpg", { type: "image/jpeg" }));
     if (startOf) form.append("start", new File([startOf], "start.jpg", { type: "image/jpeg" }));
     if (same) form.append("same", new File([same], "same.jpg", { type: "image/jpeg" }));
-    const helps = helpPhotos.filter((h) => mentions(plan.shots[i].prompt, h.name));
+    const helps = helpPhotos.filter((h) => mentions(text, h.name));
     helps.forEach((h) => form.append("help", h.file));
     form.set("helpNames", JSON.stringify(helps.map((h) => h.name)));
     const res = await fetch("/api/video/keyframe", { method: "POST", body: form });
@@ -495,9 +526,26 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     }
   }
 
+  /** The halfway and finished pictures of a scene that asks for a transformation, drawn from its first picture. */
+  async function withChange(i: number, start: Still, currentPass: string, prompt?: string, fix?: string): Promise<Still> {
+    if (!start.blob) return start;
+    try {
+      const [mid, end] = await Promise.all(
+        (["middle", "after"] as const).map(async (stage) => {
+          const { still } = await requestStill(i, null, currentPass, undefined, start.blob!, { stage, fix, prompt });
+          return { image: still.image!, blob: still.blob!, warning: still.warning };
+        }),
+      );
+      return { ...start, mid, end, warning: start.warning || end.warning, busy: false };
+    } catch (e) {
+      return { ...start, busy: false, mid: null, end: null, error: `The pictures of the change didn't work: ${e instanceof Error ? e.message : "try Redo"}` };
+    }
+  }
+
   /** Makes the end frame for shot i from its approved start, then stores both. */
   async function withEnd(i: number, start: Still, currentPass: string): Promise<Still> {
     if (!start.blob) return start;
+    if (findChange(plan?.shots[i]?.prompt ?? "")) return withChange(i, start, currentPass);
     // A Reel is filmed in one go from its start pictures, so no end pictures are needed (or paid for).
     if (plan?.exact) return { ...start, busy: false };
     // A close-up's start is the brand's real photo, edited; a drawn end frame would redraw the earring, so it animates from the start alone.
@@ -539,23 +587,31 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       // One promise per shot, created up front so any shot can wait for the one it copies.
       const done: ((b: Blob | null) => void)[] = [];
       const made = plan.shots.map((_, j) => (j === a ? Promise.resolve(first.still.blob) : new Promise<Blob | null>((r) => (done[j] = r))));
+      // A scene that copies the frame of an earlier scene with a transformation copies how that scene ENDS.
+      const ended: ((b: Blob | null) => void)[] = [];
+      const finals = plan.shots.map((x, j) => (findChange(x.prompt) ? new Promise<Blob | null>((r) => (ended[j] = r)) : made[j]));
       await Promise.all([
-        withEnd(a, first.still, first.pass).then((done) => setStills((all) => all && all.map((s, j) => (j === a ? done : s)))),
+        withEnd(a, first.still, first.pass).then((done) => {
+          ended[a]?.(done.end?.blob ?? done.blob);
+          setStills((all) => all && all.map((s, j) => (j === a ? done : s)));
+        }),
         ...plan.shots.map(async (_, i) => {
           if (i === a) return;
           const resolve = done[i];
           try {
             const k = sameAs(i);
             // Never wait on a shot that waits on this one.
-            const same = k >= 0 && k !== i && k < made.length && sameAs(k) !== i ? ((await made[k]) ?? undefined) : undefined;
+            const same = k >= 0 && k !== i && k < made.length && sameAs(k) !== i ? ((await (k < i ? finals[k] : made[k])) ?? undefined) : undefined;
             const r = await requestStill(i, first.still.blob, first.pass, undefined, same);
             resolve(r.still.blob);
             keep(i + 1, r.still);
             setStills((all) => all && all.map((s, j) => (j === i ? { ...r.still, busy: true } : s)));
             const done = await withEnd(i, r.still, first.pass);
+            ended[i]?.(done.end?.blob ?? done.blob);
             setStills((all) => all && all.map((s, j) => (j === i ? done : s)));
           } catch (e) {
             resolve(null);
+            ended[i]?.(null);
             setStills((all) => all && all.map((s, j) => (j === i ? { ...s, busy: false, error: e instanceof Error ? e.message : "Failed" } : s)));
           }
         }),
@@ -607,91 +663,212 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     );
   }
 
-  async function filmed(id: string): Promise<string> {
+  async function filmed(id: string, ticket?: string): Promise<string> {
     for (;;) {
       await sleep(5000);
       const st = await fetch(`/api/video/${encodeURIComponent(id)}`).then((r) => r.json());
       if (st.status === "done" && st.url) return st.url as string;
-      if (st.status !== "processing") throw new Error(st.error || "The film failed");
+      if (st.status !== "processing") throw new Error(`${st.error || "the film failed"}${(await refund(id, ticket)) ? ". Your shoot was given back" : ""}`);
     }
   }
 
   /**
-   * Films the whole Reel in one go, so the light and the woman are the same in every shot. A second AI checks the film
-   * and, if something is clearly wrong, it is filmed once more with that fixed. Then every shot is trimmed to its exact
-   * length and the Reel's own camera movement is put back on the cuts.
+   * Films scenes in one go, so the light and the woman are the same in every shot: the whole Reel, or only the scenes in
+   * `revise.only` when the user revises a part. Everything else keeps its old film, untouched. A second AI checks the new scenes;
+   * the ones that are clearly wrong are filmed once more, on the app. Then every shot is trimmed to its exact length, new
+   * scenes get the colors and position of the film around them, and the Reel's own camera movement is put back on the cuts.
    */
-  async function filmInOne(fixes: string[]) {
-    if (!plan || !stills || stills.some((s) => !s.image)) return;
+  async function filmInOne(fixes: string[], revise?: { of: Cut; only: number[]; shots: PlanShot[]; pictures: number[] }): Promise<boolean> {
+    const pictured = revise?.of.stills ?? stills;
+    if (!plan || !pictured || pictured.some((s) => !s.image)) return false;
+    const scenes = revise?.shots ?? plan.shots;
+    const everything = scenes.map((_, i) => i);
+    const old = revise && revise.only.length < scenes.length ? revise.of : null;
+    const wanted = old ? revise!.only : everything;
     setError("");
     setDownload(null);
-    setCutting("Filming your whole video in one go… about 4 minutes, keep this page open");
+    const names = wanted.map((i) => i + 1).join(" and ");
+    const says = old ? `Filming only scene ${names} again… a few minutes, keep this page open` : "Filming your whole video in one go… about 4 minutes, keep this page open";
+    setCutting(says);
     try {
-      const shots = plan.shots.map((x) => ({ prompt: plainText(x.prompt).slice(0, 600), motion: plainText(x.motion?.trim() || plainMotion(x.prompt)).slice(0, 900), seconds: x.seconds }));
-      const pictures = await Promise.all(stills.map(async (s) => (await toJpeg(s.image!, 720, 0.85)).url));
+      let list = pictured;
+      if (revise?.pictures.length) {
+        setCutting(`Making a new picture for scene ${revise.pictures.map((i) => i + 1).join(" and ")}…`);
+        const fresh = await Promise.all(
+          revise.pictures.map(async (i): Promise<[number, Still]> => {
+            const like = pictured.find((s, j) => j !== i && s.blob)?.blob ?? null;
+            const { still } = await requestStill(i, like, pass, undefined, undefined, { fix: fixes.join(" "), prompt: scenes[i].prompt });
+            return [i, findChange(scenes[i].prompt) ? await withChange(i, still, pass, scenes[i].prompt) : still];
+          }),
+        );
+        list = pictured.map((s, i) => fresh.find(([k]) => k === i)?.[1] ?? s);
+        setCutting(says);
+      }
+      const shots = scenes.map((x) => ({ prompt: plainText(x.prompt).slice(0, 600), motion: plainText(x.motion?.trim() || plainMotion(x.prompt)).slice(0, 900), seconds: x.seconds }));
+      const starts = await Promise.all(
+        list.map(async (s, i) => {
+          if (findChange(shots[i].prompt) && !(s.mid && s.end)) throw new Error(`Scene ${i + 1} has a transformation, but its pictures aren't ready. Press Redo on it first.`);
+          const all = findChange(shots[i].prompt) ? [s.image!, s.mid!.image, s.end!.image] : [s.image!];
+          return Promise.all(all.map(async (image) => (await toJpeg(image, all.length > 1 ? 600 : 720, 0.85)).url));
+        }),
+      );
       const products = await productPictures();
-      const moves = movesForPlan(shots.map((x) => x.seconds), measured);
+      const moves = movesForPlan(scenes.map((x) => x.reel ?? x.seconds), measured);
       const post = async (path: string, body: object) => {
         const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
         const json = await res.json();
         if (!res.ok) throw new Error(json.error);
         return json;
       };
-      let best: { url: string; serious: Problem[] } | null = null;
-      let wanted = fixes;
-      for (let round = 0; round < 2; round++) {
-        const { id } = await post("/api/video/film", { stills: pictures, products, shots, types, noModel, steady: moves.some((m) => m.length > 0), fixes: wanted, pass });
-        const url = await filmed(id);
-        keep(20 + round, { url }, `Film ${round + 1}`);
-        setCutting("Checking the video against your plan and your jewelry…");
-        const { problems = [] } = (await post("/api/video/check-film", { id, products, shots, types, noModel }).catch(() => ({}))) as { problems?: Problem[] };
-        const serious = problems.filter((p) => p.serious);
-        if (!best || serious.length < best.serious.length) best = { url, serious };
-        if (!serious.length) break;
-        if (round === 0) {
-          wanted = [...fixes, ...serious.map((p) => `Shot ${p.shot}: ${p.fix}`.slice(0, 300))].slice(0, 8);
-          setCutting(`The check found a problem (${serious[0].what.slice(0, 80)}). Fixing it and filming once more…`);
+      const files = new Map(old?.files);
+      const pieces: CutPiece[] = old ? [...old.pieces] : [];
+
+      /** Films these scenes together, checks them, and finds where each one starts in the new film. */
+      const film = async (some: number[], fix: string[], pay: { revise?: boolean; retry?: { id: string; pass: string } }) => {
+        const part = some.map((i) => shots[i]);
+        // A moment of a scene that stays, so the new film matches the rest of the video.
+        const near = everything.filter((i) => !some.includes(i) && pieces[i]).sort((a, b) => Math.abs(a - some[0]) - Math.abs(b - some[0]))[0];
+        const match = near === undefined ? undefined : (await grabMoment(files.get(pieces[near].url)!, (pieces[near].from ?? 0) + pieces[near].seconds / 2)).jpeg;
+        const { id, ticket } = await post("/api/video/film", { stills: some.flatMap((i) => starts[i]), products, shots: part, types, noModel, steady: moves.some((m) => m.length > 0), fixes: fix.map((f) => f.slice(0, 300)).slice(0, 8), match, pass, ...pay });
+        window.dispatchEvent(new Event("jcs-credits-changed"));
+        const url = await filmed(id, ticket);
+        const name = `film-${id}`;
+        keep(20 + (files.size % 20), { url }, some.length < scenes.length ? `Scene ${some.map((i) => i + 1).join(", ")} again` : "Film");
+        setCutting("Checking it against your plan and your jewelry…");
+        const { problems = [], retry } = (await post("/api/video/check-film", { id, ticket, products, shots: part, types, noModel }).catch(() => ({}))) as { problems?: Problem[]; retry?: string };
+        const blob = await fetch(url).then((r) => r.blob());
+        const found = await measureVideo(blob);
+        const from = shotStarts(filmTimes(part).starts, found);
+        return {
+          id,
+          name,
+          blob,
+          retry,
+          serious: problems.filter((p) => p.serious && some[p.shot - 1] !== undefined).map((p) => ({ ...p, shot: some[p.shot - 1] + 1 })),
+          pieces: part.map((x, k): CutPiece => ({ url: name, from: from[k], seconds: Math.max(0.3, Math.min(x.seconds, (from[k + 1] ?? found.seconds) - from[k] - 0.04)) })),
+        };
+      };
+      /** Puts a new film of a scene in the video. It keeps the colors of the film it replaces, unless the colors were the problem. */
+      const aboutColor = /\b(?:colou?rs?|light|lighting|dark(?:er)?|bright(?:er)?|warm(?:er)?|cold(?:er)?|cool(?:er)?|yellow|orange|blue|tone|vibe|filter|contrast)\b/i.test(fixes.join(" "));
+      const place = (i: number, piece: CutPiece) => {
+        const before = pieces[i];
+        const colorOf = before && !aboutColor ? (before.colorOf ?? { url: before.url, from: before.from ?? 0, seconds: before.seconds }) : undefined;
+        pieces[i] = { ...piece, colorOf };
+      };
+
+      const revising = versions.some((v) => v.length && !v.recolored);
+      const first = await film(wanted, fixes, { revise: revising });
+      files.set(first.name, first.blob);
+      wanted.forEach((i, k) => place(i, first.pieces[k]));
+      let serious = first.serious;
+      if (serious.length && first.retry) {
+        // Only the scenes that are wrong are filmed again; the good ones stay.
+        const bad = [...new Set(serious.map((p) => p.shot - 1))].sort((a, b) => a - b);
+        setCutting(`The check found a problem in scene ${bad.map((i) => i + 1).join(" and ")} (${serious[0].what.slice(0, 80)}). Filming only that again, on us…`);
+        try {
+          const second = await film(bad, [...fixes, ...serious.map((p) => `Shot ${bad.indexOf(p.shot - 1) + 1}: ${p.fix}`)], { retry: { id: first.id, pass: first.retry } });
+          files.set(second.name, second.blob);
+          for (const [k, i] of bad.entries()) {
+            const was = serious.filter((p) => p.shot === i + 1);
+            const now = second.serious.filter((p) => p.shot === i + 1);
+            if (now.length >= was.length) continue; // not better: keep the first one
+            place(i, second.pieces[k]);
+            serious = [...serious.filter((p) => p.shot !== i + 1), ...now];
+          }
+        } catch (e) {
+          console.warn("The second try didn't work, keeping the first film:", e);
         }
       }
-      setCutting("Cutting it to your Reel's exact timing…");
-      const film = await fetch(best!.url).then((r) => r.blob());
-      const found = await measureVideo(film);
-      const from = shotStarts(filmTimes(shots).starts, found);
-      const pieces = shots.map((x, i) => ({ url: "film", from: from[i], seconds: Math.max(0.3, Math.min(x.seconds, (from[i + 1] ?? found.seconds) - from[i] - 0.04)) }));
-      const blob = await cutVideo(new Map([["film", film]]), pieces, moves, "Cutting it to your Reel's exact timing…");
-      void saveReel(blob, stills);
+
+      setCutting("Joining it so nobody sees where one film ends and the next begins…");
+      for (const [i, p] of pieces.entries()) {
+        if (p.colorOf && !p.cube && files.has(p.colorOf.url)) {
+          const [mine, theirs] = await Promise.all([readColors([{ video: files.get(p.url)!, from: p.from ?? 0, seconds: p.seconds }]), readColors([{ video: files.get(p.colorOf.url)!, from: p.colorOf.from, seconds: p.colorOf.seconds }])]);
+          pieces[i] = { ...p, cube: cubeFile(vibeChange(mine, theirs, 1)) };
+        }
+        const k = sharedFrame(shots[i].prompt, i);
+        if (k >= 0 && k < i) {
+          // What stays in the same place across the cut must not jump, not even a little.
+          const a = await grabMoment(files.get(pieces[k].url)!, (pieces[k].from ?? 0) + pieces[k].seconds - 0.05, 90);
+          const b = await grabMoment(files.get(p.url)!, (p.from ?? 0) + 0.05, 90);
+          const move = nudgeToMatch(a.grey, b.grey);
+          const base = pieces[k].nudge ?? { x: 0, y: 0 };
+          const nudge = { x: (move?.x ?? 0) + base.x, y: (move?.y ?? 0) + base.y };
+          pieces[i] = { ...pieces[i], nudge: nudge.x || nudge.y ? nudge : undefined };
+        }
+      }
+      const used = new Map([...files].filter(([name]) => pieces.some((p) => p.url === name || p.colorOf?.url === name)));
+      const made = { files: used, pieces, moves, shots: scenes, stills: list };
+      const blob = await cutVideo(made, "Cutting it to your Reel's exact timing…");
+      // The prompts and pictures on screen follow the revision, unless the user is already working on something new.
+      if (revise && plan.shots.length === revise.of.shots.length && plan.shots.every((x, i) => x.prompt === revise.of.shots[i].prompt)) {
+        setPlan((p) => p && { ...p, shots: scenes });
+        setStills(list);
+      }
+      void saveReel(blob, list);
       const v: Version = {
         id: `movie-${Date.now()}`,
         status: "done",
         url: URL.createObjectURL(blob),
         demo: false,
+        cut: { ...made, vibe },
         concept: plan.concept,
         length: pieces.reduce((n, x) => n + x.seconds, 0),
-        revision: fixes.length ? fixes[0] : undefined,
-        note: best!.serious.length ? best!.serious.map((p) => p.what).join(" ") : undefined,
+        revision: fixes.length ? `${old ? `Scene ${names}: ` : ""}${fixes[0]}` : undefined,
+        note: serious.length ? serious.map((p) => p.what).join(" ") : undefined,
       };
       setVersions((all) => {
         setView(all.length);
         return [...all, v];
       });
       setRevision("");
+      setPicked([]);
+      return true;
     } catch (e) {
       setError(`Couldn't make the video: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
     } finally {
       setCutting("");
     }
   }
 
-  /** The user says what is wrong: it is fixed now and remembered for their next Reels. */
-  function fixAndRemember() {
+  /** The scenes this revision is about, as far as the user said it: tapped, or named in the text. */
+  const saidParts = cut ? (picked.length ? picked : namedParts(revision, cut.shots)) : [];
+
+  /** The user says what to change, and which part if they want: only that part is filmed again (1 shoot). */
+  async function revisePart() {
     const note = revision.trim();
-    if (!note) return;
-    setNotes(saveNotes(addNote(notes, note)));
-    void filmInOne([note]);
+    if (!note || !cut) return;
+    setError("");
+    setCutting("Finding the part to change…");
+    let parts = saidParts;
+    let pictures: number[] = [];
+    try {
+      const frames = await Promise.all(cut.pieces.map(async (p) => (await grabMoment(cut.files.get(p.url)!, (p.from ?? 0) + 0.1, 320)).jpeg));
+      const told = cut.shots.map((x) => ({ prompt: plainText(x.prompt).slice(0, 600), motion: plainText(x.motion ?? "").slice(0, 900), seconds: x.seconds }));
+      const res = await fetch("/api/video/find-part", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, shots: told, frames, parts }) });
+      const json = await res.json();
+      if (res.ok) ({ parts, picture: pictures } = json);
+    } catch (e) {
+      console.warn("Couldn't look for the part:", e);
+    }
+    if (!parts.length) parts = cut.shots.map((_, i) => i);
+    // A transformation asked for in the revision becomes part of that scene's own text, with its pictures.
+    let shots: PlanShot[] = cut.shots;
+    if (findChange(note)) {
+      const i = parts.find((k) => !findChange(cut.shots[k].prompt));
+      if (i !== undefined && !parts.some((k) => findChange(cut.shots[k].prompt))) {
+        shots = cut.shots.map((x, k) => (k === i ? { ...x, ...planned(`${x.prompt.replace(/[.\s]+$/, "")}. ${withoutPart(note)}`.slice(0, 600), x.reel ?? x.seconds), motion: undefined } : x));
+        pictures = [...new Set([...pictures, i])];
+      }
+    }
+    // What is wrong with one scene of this video is not a lesson for the next one; a general remark is.
+    if (!saidParts.length && shots === cut.shots) setNotes(saveNotes(addNote(notes, note)));
+    await filmInOne([withoutPart(note)], { of: cut, only: parts, shots, pictures });
   }
 
   async function animate() {
-    if (plan?.exact) return filmInOne([]);
+    if (plan?.exact) return void filmInOne([]);
     if (!plan || !stills || stills.some((s) => !s.image)) return;
     setError("");
     setDownload(null);
@@ -704,7 +881,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
           const res = await fetch("/api/video/clip", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ image: s.image, end: s.end?.image, prompt: plainText(plan.shots[i].motion?.trim() || plainMotion(plan.shots[i].prompt)), pass }),
+            body: JSON.stringify({ image: s.image, end: s.end?.image, scene: i, change: Boolean(s.end && findChange(plan.shots[i].prompt)), prompt: plainText(plan.shots[i].motion?.trim() || plainMotion(plan.shots[i].prompt)), pass }),
           });
           const json = await res.json();
           if (!res.ok) throw new Error(json.error);
@@ -716,7 +893,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
               setStills((all) => all && all.map((x, j) => (j === i ? { ...x, clip: st.url } : x)));
               return st.url as string;
             }
-            if (st.status !== "processing") throw new Error(st.error || "A shot failed");
+            if (st.status !== "processing") throw new Error(`${st.error || "a scene failed"}${(await refund(json.id, json.ticket)) ? ". Your shoot was given back" : ""}`);
           }
         }),
       );
@@ -724,10 +901,11 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       const total = plan.shots.reduce((n, x) => n + x.seconds, 0) || seconds;
       const lens = plan.shots.map((x) => Math.min(5, Math.max(0.5, plan.exact ? x.seconds : (x.seconds * seconds) / total)));
       const clips = new Map(await Promise.all(urls.map(async (url, i): Promise<[string, Blob]> => [`clip${i}`, await fetch(url).then((r) => r.blob())])));
-      const blob = await cutVideo(clips, lens.map((s, i) => ({ url: `clip${i}`, seconds: s })), [], "Cutting the shots together…");
+      const made = { files: clips, pieces: lens.map((s, i) => ({ url: `clip${i}`, seconds: s })), moves: [], shots: plan.shots, stills };
+      const blob = await cutVideo(made, "Cutting the shots together…");
       const movieUrl = URL.createObjectURL(blob);
       void saveReel(blob, stills);
-      const v: Version = { id: `movie-${Date.now()}`, status: "done", url: movieUrl, demo: false, concept: plan.concept };
+      const v: Version = { id: `movie-${Date.now()}`, status: "done", url: movieUrl, demo: false, concept: plan.concept, cut: { ...made, vibe } };
       setVersions((all) => {
         setView(all.length);
         return [...all, v];
@@ -886,8 +1064,16 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
               {measured.cuts.some((c) => c.path.length) ? ", and the camera shake around them. Both are copied exactly." : ". The timing is copied exactly."}
             </p>
           )}
+          {parseReelPrompt(reelPrompt).map((x, i) => {
+            const c = findChange(plainText(x.prompt));
+            return c ? (
+              <p key={i} className="mt-1 text-xs text-stone-600">
+                ✨ Transformation in scene {i + 1}: {c.from} → {c.to}. The app makes a halfway and a finished picture for it{x.seconds < CHANGE_SECONDS ? `, and gives this scene ${CHANGE_SECONDS} seconds so people can see it` : ""}.
+              </p>
+            ) : null;
+          })}
           {helpBox}
-          {!cut && colorBox}
+          {!versions.some((v) => v.cut) && colorBox}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -1010,7 +1196,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                 ))}
               </ol>
               {imageFirst && helpBox}
-              {imageFirst && !cut && colorBox}
+              {imageFirst && !versions.some((v) => v.cut) && colorBox}
               </>)}
               {imageFirst ? (
                 <div className="mt-4">
@@ -1022,6 +1208,12 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                             {s.image ? (
                               <div className="relative h-full w-full">
                                 <img src={s.image} alt={`Shot ${i + 1} still`} className="h-full w-full object-cover" />
+                                {s.mid && (
+                                  <span className="absolute bottom-1.5 left-1.5 w-1/3 overflow-hidden rounded-md border-2 border-white shadow">
+                                    <img src={s.mid.image} alt={`Scene ${i + 1} halfway through the change`} className="aspect-[9/16] w-full object-cover" />
+                                    <span className="absolute inset-x-0 bottom-0 bg-black/60 text-[9px] text-white">halfway</span>
+                                  </span>
+                                )}
                                 {s.end ? (
                                   <span className="absolute bottom-1.5 right-1.5 w-1/3 overflow-hidden rounded-md border-2 border-white shadow">
                                     <img src={s.end.image} alt={`Shot ${i + 1} end frame`} className="aspect-[9/16] w-full object-cover" />
@@ -1043,6 +1235,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                               Redo
                             </button>
                           </div>
+                          {s.image && s.error && <p className="text-xs text-amber-700">{s.error}</p>}
                           {s.warning && <p className="text-xs text-amber-700">⚠️ Earring may differ: {s.warning}</p>}
                         </div>
                       ))}
@@ -1137,9 +1330,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                         >
                           {cutting ||
                             (reelMode && versions.some((v) => v.length)
-                              ? "🎬 Film it again"
+                              ? "🎬 Film it all again (1 shoot)"
                               : stills.some((s) => s.clip)
-                              ? "🎬 Film it again (only the scenes you changed)"
+                              ? "🎬 Film the scenes you changed (1 shoot each)"
                               : reelMode
                                 ? "✅ Looks right, film it"
                                 : "🎬 Bring it to life (included)")}
@@ -1224,28 +1417,49 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
             )}
             {current?.id.startsWith("movie-") && current.length ? (
               <div className="space-y-2">
-                <p className="font-medium">Something wrong?</p>
+                <p className="font-medium">Want to change something?</p>
                 <div className="flex gap-2">
                   <input
-                    aria-label="What is wrong with the video"
+                    aria-label="What to change in the video"
                     value={revision}
                     onChange={(e) => setRevision(e.target.value)}
                     maxLength={200}
-                    placeholder="Say it in a few words"
+                    placeholder="Scene 2: the hand is too small"
                     className="min-w-0 flex-1 rounded-lg border border-stone-300 px-3 py-1.5 text-xs outline-none focus:border-black"
                   />
                   <button
                     type="button"
-                    onClick={fixAndRemember}
-                    disabled={!revision.trim() || Boolean(cutting) || left <= 0}
-                    className="rounded-full bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+                    onClick={() => void revisePart()}
+                    disabled={!revision.trim() || Boolean(cutting) || !cut}
+                    className="shrink-0 rounded-full bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
                   >
-                    {cutting ? "Working…" : "Fix it"}
+                    {cutting ? "Working…" : "Fix it (1 shoot)"}
                   </button>
                 </div>
-                <p className="text-xs text-stone-500">
-                  {cutting || "It films again with that fixed, and remembers it for your next Reels."}
-                  {!cutting && !owner && ` ${left > 0 ? `${left} left.` : "None left for this video."}`}
+                {cut && cut.shots.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Which part to change">
+                    {cut.shots.map((_, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        aria-pressed={saidParts.includes(i)}
+                        onClick={() => setPicked(saidParts.includes(i) ? saidParts.filter((k) => k !== i) : [...saidParts, i].sort((a, b) => a - b))}
+                        disabled={Boolean(cutting)}
+                        className={`rounded-full border px-3 py-1 text-xs disabled:opacity-50 ${saidParts.includes(i) ? "border-black bg-black text-white" : "border-stone-300 bg-white"}`}
+                      >
+                        {partLabel(i, cut.shots)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <p className="text-xs text-stone-600" aria-live="polite">
+                  {cutting ||
+                    (saidParts.length && cut && saidParts.length < cut.shots.length
+                      ? `Only scene ${saidParts.map((i) => i + 1).join(" and ")} is filmed again. Everything else stays exactly the same.`
+                      : saidParts.length
+                        ? "The whole video is filmed again."
+                        : "Say which part, like “scene 2” or “at 3 seconds”, or tap it. If you don't, the app finds it. Everything else stays exactly the same.")}
+                  {!cutting && (owner ? " You're the owner, so nothing is charged." : " Each revision is 1 shoot from your account.")}
                 </p>
                 {notes.length > 0 && (
                   <details className="text-xs text-stone-600">
@@ -1302,14 +1516,14 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                 <button
                   type="button"
                   onClick={() => make(revision)}
-                  disabled={busy || making || left <= 0}
+                  disabled={busy || making}
                   className="rounded-full bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
                 >
-                  {making ? "Filming…" : "Regenerate"}
+                  {making ? "Filming…" : "Make a new version (1 shoot)"}
                 </button>
               </div>
               <p className="text-xs text-stone-500">
-                {owner ? "Unlimited remakes (owner)." : left > 0 ? `${left} of ${INCLUDED_REGENERATIONS} video regenerations left.` : "No regenerations left on Basic. Plans add more."}
+                {owner ? "You're the owner, so nothing is charged." : "Each new version is 1 shoot from your account."}
               </p>
             </div>
             )}
@@ -1380,7 +1594,19 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
           </div>
         </div>
       )}
-      {error && <p className="mt-4 rounded-lg border border-stone-300 bg-stone-100 px-4 py-3 text-sm">{error}</p>}
+      {error && (
+        <p className="mt-4 rounded-lg border border-stone-300 bg-stone-100 px-4 py-3 text-sm">
+          {error}
+          {/out of shoots/i.test(error) && (
+            <>
+              {" "}
+              <a href="/account#buy" className="underline">
+                Buy shoots
+              </a>
+            </>
+          )}
+        </p>
+      )}
     </section>
   );
 }

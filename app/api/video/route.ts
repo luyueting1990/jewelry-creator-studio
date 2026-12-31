@@ -1,6 +1,6 @@
 import { checkLimitUnlessOwner } from "@/lib/limits";
-import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
-import { checkFramePass, framePass, hashImage } from "@/lib/pass";
+import { chargeFilm, currentUserId, refundCredits } from "@/lib/credits";
+import { checkFramePass, filmTicket, framePass, hashImage } from "@/lib/pass";
 import { BriefSchema, hasVideoReference } from "@/lib/brief";
 import { hasFalKey, submitVideo } from "@/lib/fal";
 import { makeGeminiVideo } from "@/lib/gemini-video";
@@ -34,14 +34,12 @@ export async function POST(request: Request) {
   if (!body.success) return Response.json({ error: "Pick a shot to animate first." }, { status: 400 });
   if (!hasFalKey() && !hasGeminiKey()) return Response.json({ id: `demo-${Date.now()}`, demo: true });
 
-  // The first video of a frame costs 1 credit (or was paid in video mode); remakes of it are free.
+  // Every video costs 1 credit, revisions too. Only a frame that was paid in video mode includes its first video.
   const uid = await currentUserId();
   const imageHash = hashImage(body.data.image);
-  const charged = !(uid && checkFramePass(uid, imageHash, body.data.pass));
-  if (charged) {
-    const refused = await chargeCredits(1, "video");
-    if (refused) return refused;
-  }
+  const paid = Boolean(uid && checkFramePass(uid, imageHash, body.data.pass));
+  const refused = await chargeFilm(body.data.revision ? "revision" : "film", paid && !body.data.revision ? `frame:${body.data.pass}` : undefined);
+  if (refused) return refused;
   const pass = uid ? framePass(uid, imageHash) : undefined;
 
   const { brief, storyline, revision } = body.data;
@@ -69,9 +67,9 @@ export async function POST(request: Request) {
 
   try {
     const id = hasFalKey() ? await submitVideo(body.data.image, prompt, secs) : `g-${await makeGeminiVideo(body.data.image, prompt)}`;
-    return Response.json({ id, demo: false, pass, concept: plan?.concept });
+    return Response.json({ id, demo: false, pass, concept: plan?.concept, ticket: uid ? filmTicket(uid, id, "again") : undefined });
   } catch (err) {
-    if (charged) await refundCredits(1, "video failed");
+    await refundCredits(1, "video failed");
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't start the video" }, { status: 502 });
   }
 }

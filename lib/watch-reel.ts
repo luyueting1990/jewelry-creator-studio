@@ -96,3 +96,27 @@ export async function watchReel(file: Blob, onProgress?: (fraction: number) => v
     close();
   }
 }
+
+/** One moment of a video as a small grey picture (to compare positions) and as a JPEG (to show the AI). */
+export async function grabMoment(source: Blob, time: number, width = 720): Promise<{ grey: Uint8Array; jpeg: string }> {
+  const { video, close } = await openVideo(source);
+  try {
+    await seek(video, Math.max(0, Math.min(time, (video.duration || time) - 0.02)));
+    const small = document.createElement("canvas");
+    small.width = GREY_W;
+    small.height = GREY_H;
+    const s = small.getContext("2d", { willReadFrequently: true })!;
+    s.imageSmoothingQuality = "high";
+    s.drawImage(video, 0, 0, GREY_W, GREY_H);
+    const { data } = s.getImageData(0, 0, GREY_W, GREY_H);
+    const grey = new Uint8Array(GREY_W * GREY_H);
+    for (let p = 0; p < grey.length; p++) grey[p] = (data[p * 4] * 77 + data[p * 4 + 1] * 150 + data[p * 4 + 2] * 29) >> 8;
+    const big = document.createElement("canvas");
+    big.width = width;
+    big.height = Math.round((width * (video.videoHeight || 16)) / (video.videoWidth || 9));
+    big.getContext("2d")!.drawImage(video, 0, 0, big.width, big.height);
+    return { grey, jpeg: big.toDataURL("image/jpeg", 0.85) };
+  } finally {
+    close();
+  }
+}

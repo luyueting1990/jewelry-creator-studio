@@ -44,8 +44,9 @@ function moved(t: number, seconds: number, into: MovePoint[], out: MovePoint[], 
  * The ffmpeg filter that trims every shot to its exact length and joins them with hard cuts.
  * `moves[i]` is the camera movement measured around the Reel's cut between shot i and i + 1; it is replayed here,
  * with natural motion blur, over a slight zoom so no edge ever shows.
+ * `look` is the name of a .cube file: the color vibe, given to the whole video at the end.
  */
-export function joinFilter(pieces: Piece[], moves: MovePoint[][], w: number, h: number): string {
+export function joinFilter(pieces: Piece[], moves: MovePoint[][], w: number, h: number, look?: string): string {
   const all = moves.flat();
   const min = { x: Math.min(0, ...all.map((p) => p.x)), y: Math.min(0, ...all.map((p) => p.y)) };
   const max = { x: Math.max(0, ...all.map((p) => p.x)), y: Math.max(0, ...all.map((p) => p.y)) };
@@ -74,5 +75,5 @@ export function joinFilter(pieces: Piece[], moves: MovePoint[][], w: number, h: 
     // Four positions per frame, blended: the same blur a real camera leaves when it swings.
     return `${zoomed},fps=${FPS * 4},${cam},tmix=frames=4,fps=${FPS},format=yuv420p[s${i}]`;
   });
-  return `${shots.join(";")};${pieces.map((_, i) => `[s${i}]`).join("")}concat=n=${pieces.length}:v=1:a=0[out]`;
+  return `${shots.join(";")};${pieces.map((_, i) => `[s${i}]`).join("")}concat=n=${pieces.length}:v=1:a=0${look ? `[cut];[cut]scale=in_color_matrix=bt709,format=gbrp,lut3d=file=${look},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p` : ""}[out]`;
 }

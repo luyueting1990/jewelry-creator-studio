@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { hasVideoReference, type Brief, type JewelryType } from "@/lib/brief";
-import { exportVideo, joinShots, type Resolution } from "@/lib/export-video";
+import { exportVideo, joinShots, type FilmPiece, type Resolution } from "@/lib/export-video";
 import { LOOKS } from "@/lib/looks";
 import { createShoot, saveShot } from "@/lib/library";
 import { PhotoPicker } from "./PhotoPicker";
@@ -14,13 +14,16 @@ import { parseReelPrompt } from "@/lib/reel-prompt";
 import { MAX_MOTION, plainMotion } from "@/lib/motion-prompt";
 import { mentions, plainText, renameMentions, unknownMentions } from "@/lib/help-photos";
 import { HelpPhotos, type HelpPhoto } from "./HelpPhotos";
+import { ColorVibe, type PickedVibe } from "./ColorVibe";
+import { STRENGTHS, cubeFile, vibeChange, vibeWords } from "@/lib/color-vibe";
+import { readColors } from "@/lib/read-colors";
 import { filmTimes, type Problem } from "@/lib/one-run";
-import { movesForPlan, shotStarts, type ReelMeasure } from "@/lib/reel-motion";
+import { movesForPlan, shotStarts, type MovePoint, type ReelMeasure } from "@/lib/reel-motion";
 import { addNote, readNotes, saveNotes } from "@/lib/reel-notes";
 import { measureVideo, watchReel } from "@/lib/watch-reel";
 import { deleteOwnFormat, formatsFor, readOwnFormats, saveOwnFormat, type Format } from "@/lib/formats";
 
-type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string; concept?: string; /** Length in seconds, when it follows a Reel's own timing. */ length?: number; /** What the check still sees after its own fix. */ note?: string };
+type Version = { id: string; status: "processing" | "done" | "failed"; url: string | null; demo: boolean; error?: string; revision?: string; concept?: string; /** Length in seconds, when it follows a Reel's own timing. */ length?: number; /** What the check still sees after its own fix. */ note?: string; /** The same film with other colors: free, so it doesn't use up a try. */ recolored?: boolean };
 
 type Props = {
   /** The shot to animate, or null in video mode (made straight from the jewelry photos). */
@@ -124,6 +127,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   useEffect(() => setNotes(readNotes()), []);
   // Optional reference photos (a place, a flower, a prop), used only in the scenes that mention them.
   const [helpPhotos, setHelpPhotos] = useState<HelpPhoto[]>([]);
+  // Optional second video or photo: only its light and colors are given to the finished video.
+  const [vibe, setVibe] = useState<PickedVibe | null>(null);
+  // What the last video was cut from, so its colors can be changed again without filming (free).
+  const [cut, setCut] = useState<{ files: Map<string, Blob>; pieces: FilmPiece[]; moves: MovePoint[][]; vibe: PickedVibe | null } | null>(null);
   const promptBox = useRef<HTMLTextAreaElement | null>(null);
   const lastShot = useRef(0); // the shot box the user typed in last
   const timers = useRef<number[]>([]);
@@ -154,7 +161,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const current = versions[view];
   const busy = versions.some((v) => v.status === "processing");
   const owner = useOwner();
-  const left = owner ? Infinity : INCLUDED_REGENERATIONS + 1 - versions.length;
+  const left = owner ? Infinity : INCLUDED_REGENERATIONS + 1 - versions.filter((v) => !v.recolored).length;
 
   function poll(id: string) {
     const tick = async () => {
@@ -404,6 +411,52 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     }
   }
 
+  const colorBox = (
+    <ColorVibe vibe={vibe} disabled={Boolean(cutting)} onChange={setVibe} />
+  );
+
+  /** The color table that gives these clips the picked vibe; nothing when none is picked. */
+  async function vibeCube(clips: Blob[]): Promise<string | undefined> {
+    if (!vibe) return undefined;
+    const amount = STRENGTHS.find((s) => s.id === vibe.strength)!.amount;
+    return cubeFile(vibeChange(await readColors(clips), vibe.colors, amount));
+  }
+
+  /** Cuts the clips into the finished video, in the picked color vibe, and remembers them for a free color change later. */
+  async function cutVideo(files: Map<string, Blob>, pieces: FilmPiece[], moves: MovePoint[][], says: string): Promise<Blob> {
+    const urls = new Map([...files].map(([name, blob]) => [name, URL.createObjectURL(blob)]));
+    try {
+      const cube = await vibeCube([...files.values()]);
+      const blob = await joinShots(
+        pieces.map((p) => ({ ...p, url: urls.get(p.url)! })),
+        { moves, cube, onProgress: (p) => setCutting(`${says} ${Math.round(p * 100)}%`) },
+      );
+      setCut({ files, pieces, moves, vibe });
+      return blob;
+    } finally {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+    }
+  }
+
+  /** Gives the last video the vibe that is picked now, without filming again. */
+  async function recolor() {
+    if (!cut) return;
+    setError("");
+    setDownload(null);
+    setCutting("Changing the colors…");
+    try {
+      const blob = await cutVideo(cut.files, cut.pieces, cut.moves, "Changing the colors…");
+      setVersions((all) => {
+        setView(all.length);
+        return [...all, { ...(all[all.length - 1] ?? { demo: false }), id: `movie-${Date.now()}`, status: "done" as const, recolored: true, url: URL.createObjectURL(blob), revision: vibe ? `Colors of ${vibe.name}, ${vibe.strength}` : "Original colors" }];
+      });
+    } catch (e) {
+      setError(`Couldn't change the colors: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setCutting("");
+    }
+  }
+
   // Image-first mini movie (video mode with a plan): one approved still per shot, then each still is animated and cut together.
   const imageFirst = Boolean(directForm);
 
@@ -414,6 +467,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     form.set("shot", plan.shots[i].prompt);
     form.set("concept", plan.concept);
     form.set("look", look);
+    if (vibe) form.set("vibe", vibeWords(vibe.colors));
     if (currentPass) form.set("pass", currentPass);
     if (anchor) form.append("anchor", new File([anchor], "anchor.jpg", { type: "image/jpeg" }));
     if (startOf) form.append("start", new File([startOf], "start.jpg", { type: "image/jpeg" }));
@@ -572,7 +626,6 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     setError("");
     setDownload(null);
     setCutting("Filming your whole video in one go… about 4 minutes, keep this page open");
-    let local = "";
     try {
       const shots = plan.shots.map((x) => ({ prompt: plainText(x.prompt).slice(0, 600), motion: plainText(x.motion?.trim() || plainMotion(x.prompt)).slice(0, 900), seconds: x.seconds }));
       const pictures = await Promise.all(stills.map(async (s) => (await toJpeg(s.image!, 720, 0.85)).url));
@@ -602,11 +655,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       }
       setCutting("Cutting it to your Reel's exact timing…");
       const film = await fetch(best!.url).then((r) => r.blob());
-      local = URL.createObjectURL(film);
       const found = await measureVideo(film);
       const from = shotStarts(filmTimes(shots).starts, found);
-      const pieces = shots.map((x, i) => ({ url: local, from: from[i], seconds: Math.max(0.3, Math.min(x.seconds, (from[i + 1] ?? found.seconds) - from[i] - 0.04)) }));
-      const blob = await joinShots(pieces, { moves, onProgress: (p) => setCutting(`Cutting it to your Reel's exact timing… ${Math.round(p * 100)}%`) });
+      const pieces = shots.map((x, i) => ({ url: "film", from: from[i], seconds: Math.max(0.3, Math.min(x.seconds, (from[i + 1] ?? found.seconds) - from[i] - 0.04)) }));
+      const blob = await cutVideo(new Map([["film", film]]), pieces, moves, "Cutting it to your Reel's exact timing…");
       void saveReel(blob, stills);
       const v: Version = {
         id: `movie-${Date.now()}`,
@@ -626,7 +678,6 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     } catch (e) {
       setError(`Couldn't make the video: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
-      if (local) URL.revokeObjectURL(local);
       setCutting("");
     }
   }
@@ -672,10 +723,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       setCutting("Cutting the shots together…");
       const total = plan.shots.reduce((n, x) => n + x.seconds, 0) || seconds;
       const lens = plan.shots.map((x) => Math.min(5, Math.max(0.5, plan.exact ? x.seconds : (x.seconds * seconds) / total)));
-      const blob = await joinShots(
-        urls.map((url, i) => ({ url, seconds: lens[i] })),
-        { onProgress: (p) => setCutting(`Cutting the shots together… ${Math.round(p * 100)}%`) },
-      );
+      const clips = new Map(await Promise.all(urls.map(async (url, i): Promise<[string, Blob]> => [`clip${i}`, await fetch(url).then((r) => r.blob())])));
+      const blob = await cutVideo(clips, lens.map((s, i) => ({ url: `clip${i}`, seconds: s })), [], "Cutting the shots together…");
       const movieUrl = URL.createObjectURL(blob);
       void saveReel(blob, stills);
       const v: Version = { id: `movie-${Date.now()}`, status: "done", url: movieUrl, demo: false, concept: plan.concept };
@@ -838,6 +887,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
             </p>
           )}
           {helpBox}
+          {!cut && colorBox}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -960,6 +1010,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                 ))}
               </ol>
               {imageFirst && helpBox}
+              {imageFirst && !cut && colorBox}
               </>)}
               {imageFirst ? (
                 <div className="mt-4">
@@ -1214,7 +1265,18 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
               </div>
             ) : current?.id.startsWith("movie-") ? (
               <p className="text-xs text-stone-500">To change it, edit a scene&apos;s movement or redo its picture above, then film again.</p>
-            ) : (
+            ) : null}
+            {cut && current?.id.startsWith("movie-") && (
+              <div>
+                {colorBox}
+                {(vibe?.name !== cut.vibe?.name || vibe?.strength !== cut.vibe?.strength || vibe?.colors !== cut.vibe?.colors) && (
+                  <button type="button" onClick={() => void recolor()} disabled={Boolean(cutting)} className="mt-2 rounded-full bg-black px-4 py-2 text-xs font-medium text-white disabled:opacity-40">
+                    {cutting ? cutting : vibe ? "Give my video these colors (free)" : "Go back to the original colors (free)"}
+                  </button>
+                )}
+              </div>
+            )}
+            {!current?.id.startsWith("movie-") && (
             <div className="space-y-2">
               <p className="font-medium">Revise</p>
               <div className="flex flex-wrap gap-2">

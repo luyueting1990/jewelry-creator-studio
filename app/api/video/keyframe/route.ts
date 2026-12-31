@@ -55,7 +55,9 @@ export async function POST(request: Request) {
   const scene = String(form.get("sceneDescription") ?? "").trim().slice(0, 500);
   const mismatched = new Set<number>(z.array(z.number().int()).catch([]).parse(JSON.parse(String(form.get("mismatched") ?? "[]"))));
   const b = brief.data;
-  const look = lookLine(String(form.get("look") ?? "brief"), `${b.lighting}; background ${b.background}; palette ${b.palette.join(", ")}`);
+  // The user's color vibe, already in words (read from their second video in the browser).
+  const vibe = String(form.get("vibe") ?? "").replace(/\s+/g, " ").slice(0, 300);
+  const look = `${vibe ? `light and color grade: ${vibe} (this wins over any other light or color words). ` : ""}${lookLine(String(form.get("look") ?? "brief"), `${b.lighting}; background ${b.background}; palette ${b.palette.join(", ")}`)}`;
 
   const parts: Part[] = [];
   const productParts: Part[] = [];

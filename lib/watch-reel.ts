@@ -8,7 +8,7 @@ const MAX_SECONDS = 20;
 const MAX_SHOTS = 14;
 const PIC_W = 180;
 
-async function openVideo(source: Blob | string): Promise<{ video: HTMLVideoElement; close: () => void }> {
+export async function openVideo(source: Blob | string): Promise<{ video: HTMLVideoElement; close: () => void }> {
   const url = typeof source === "string" ? source : URL.createObjectURL(source);
   const video = document.createElement("video");
   video.crossOrigin = "anonymous";
@@ -31,7 +31,7 @@ async function openVideo(source: Blob | string): Promise<{ video: HTMLVideoEleme
   return { video, close: () => typeof source !== "string" && URL.revokeObjectURL(url) };
 }
 
-function seek(video: HTMLVideoElement, time: number): Promise<void> {
+export function seek(video: HTMLVideoElement, time: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const late = setTimeout(() => reject(new Error("The video stopped responding.")), 4000);
     video.onseeked = () => {

@@ -40,7 +40,7 @@ export function OwnPictures({ slots, own, disabled, onPick }: Props) {
   const [failed, setFailed] = useState("");
 
   useEffect(() => {
-    if (!open || saved) return;
+    if (!open) return; // read again every time: pictures made a moment ago are in it too
     let gone = false;
     listShoots()
       .then((shoots) => {
@@ -55,7 +55,7 @@ export function OwnPictures({ slots, own, disabled, onPick }: Props) {
     return () => {
       gone = true;
     };
-  }, [open, saved]);
+  }, [open]);
 
   async function use(key: string, get: () => Promise<Blob>) {
     setBusy(true);

@@ -66,3 +66,10 @@ export function showsJewelry(change: Change, stage: Stage): boolean {
 
 /** A change needs time to be seen: the shortest such scene, in seconds. */
 export const CHANGE_SECONDS = 2;
+
+/** The scene up to the moment something changes; what happens after it is left out. */
+export function untilChange(text: string): string {
+  const sentences = text.split(/(?<=[.!?])\s+/);
+  const k = sentences.findIndex((x) => findChange(x));
+  return k < 0 ? text : sentences.slice(0, k + 1).join(" ");
+}

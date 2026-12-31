@@ -79,7 +79,7 @@ describe("pictures of a transformation", () => {
   it("then one half-changed thing, then the real jewelry, both from the first picture", async () => {
     const mid = await at(rose, "middle");
     expect(mid).toContain("HALFWAY");
-    expect(mid).toContain(b64("PRODUCT"));
+    expect(mid).not.toContain(b64("PRODUCT")); // photos of it being worn would put a second one on her
     expect(mid).toContain(b64("STARTPIC"));
     expect(sent.checks).toHaveLength(0);
     const end = await at(rose, "after");
@@ -89,7 +89,7 @@ describe("pictures of a transformation", () => {
     expect(sent.checks).toHaveLength(1);
   });
   it("uses a help photo only for the first picture, and shows one thing at a time halfway", async () => {
-    const shot = "A hand holds @rose next to her ear. The rose turns into the earring in the fingers";
+    const shot = "A hand holds @rose next to her ear. The rose turns into the earring in the fingers. The fingers let go and it hangs from her ear.";
     expect(await at(shot)).toContain(b64("ROSEPIC"));
     const mid = await at(shot, "middle");
     expect(mid).not.toContain(b64("ROSEPIC"));
@@ -97,6 +97,13 @@ describe("pictures of a transformation", () => {
     expect(mid).toContain("nothing of the real rose is left");
     expect(mid).toContain("the earring is not worn, held or lying anywhere else yet");
     expect(mid).not.toContain("how they sit on the ear");
+    // the photos of it being worn stay out, its design is told in words
+    expect(mid).not.toContain(b64("PRODUCT"));
+    expect(mid).toContain("in words");
+    expect(mid).not.toContain("hangs from her ear");
+    expect(await at(shot, "after")).toContain("hangs from her ear");
+    expect(mid).toContain("ears, neck, wrists and fingers are bare");
+    expect(await at(shot, "after")).toContain(b64("PRODUCT"));
     expect(await at(shot, "after")).not.toContain(b64("ROSEPIC"));
   });
   it("never happens when the scene doesn't say so", async () => {

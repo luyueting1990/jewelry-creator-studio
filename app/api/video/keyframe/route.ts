@@ -6,7 +6,7 @@ import { VIDEO_SHOOTS } from "@/lib/packs";
 import { checkVideoPass, videoPass } from "@/lib/pass";
 import { lookLine } from "@/lib/looks";
 import { nobodyIn, namesJewelry } from "@/lib/who";
-import { findChange, showsJewelry, type Stage } from "@/lib/change";
+import { findChange, showsJewelry, untilChange, type Stage } from "@/lib/change";
 import { closeUpFromWornPhoto } from "@/lib/closeup";
 import { MAX_HELP_PHOTOS, cleanName, mentions, plainText, pointAtPhotos } from "@/lib/help-photos";
 import { z } from "zod";
@@ -63,7 +63,8 @@ export async function POST(request: Request) {
   const stage: Stage | null = change ? (z.enum(["before", "middle", "after"]).catch("before").parse(form.get("stage")) as Stage) : null;
   // The later pictures of a change are edits of its first one, which already shows the help photos: sending them again would bring the old thing back.
   if (stage && stage !== "before") helps.length = 0;
-  const shot = pointAtPhotos(written, helps.map((h) => h.name));
+  // Halfway, what happens after the change hasn't happened yet: "then it hangs from her ear" would already put it there.
+  const shot = pointAtPhotos(stage === "middle" ? untilChange(written) : written, helps.map((h) => h.name));
   // Only a hand, or nobody: no model is added, and no jewelry the scene doesn't name.
   const alone = nobodyIn(plainText(written));
   const jewelryShown = change ? showsJewelry(change, stage!) : !alone || namesJewelry(plainText(written));
@@ -93,11 +94,14 @@ export async function POST(request: Request) {
     const kind = mismatched.has(i) ? "mismatched earring pair" : type;
     // Before the change the jewelry isn't there yet, so its photos would only leak into the picture.
     if (!jewelryShown) continue;
-    parts.push({ text: `PIECE ${i + 1} (${kind}). The real product: copy it exactly, including HOW it sits on the body as the worn photos show (ignore the person in them):` }, ...ps);
+    // Halfway, the photos of it being worn make the AI put a second one on her: words are enough for a thing that is still changing.
+    const inWords = stage === "middle";
+    if (!inWords) parts.push({ text: `PIECE ${i + 1} (${kind}). The real product: copy it exactly, including HOW it sits on the body as the worn photos show (ignore the person in them):` }, ...ps);
     // The brand's confirmed description wins; otherwise the AI reads the photos.
     const confirmed = String(form.get(`description${i}`) ?? "").trim().slice(0, 900);
     const d = confirmed || (await describePiece(kind, ps).catch(() => ""));
-    if (d) blueprints.push(`PIECE ${i + 1} exact design${confirmed ? " (confirmed by the brand, follow it to the letter)" : ""}: ${d}`);
+    if (d && inWords) blueprints.push(`What it is turning into, in words (its materials, colors and small details only; the parts about wearing it do not apply yet): ${d}`);
+    else if (d) blueprints.push(`PIECE ${i + 1} exact design${confirmed ? " (confirmed by the brand, follow it to the letter)" : ""}: ${d}`);
   }
   const anchor = files(form, "anchor")[0];
   const startFrameFile = files(form, "start")[0];
@@ -173,7 +177,7 @@ export async function POST(request: Request) {
       ? `This Shot uses ${helps.map((h) => `HELP PHOTO "${h.name}"`).join(" and ")}: it must be clearly recognizable. A place from a HELP PHOTO replaces the look's and the ANCHOR's background. If the Shot is only about an object from a HELP PHOTO and names no jewelry and no person, show only what the Shot says and leave the jewelry out.`
       : "",
     stage === "middle"
-      ? "Take only the materials, colors, finish and small details of the PIECE from its photos, not how it is worn or its size."
+      ? "Nobody wears it yet: ears, neck, wrists and fingers are bare. There is only the one object that is changing, in the same place as before."
       : !jewelryShown ? "" : "The PIECE jewelry is the hero: copy it from its photos, never redesign it. Keep the same parts and exactly how they sit on the ear, as in the worn product photos (for example a front piece on the lobe with a post through the piercing and a part hanging from behind the lobe stays exactly that way; never turn it into a hook earring or a dangle hanging under the front piece), the same silhouette, every line and opening, colors, metal and proportions and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
     ...blueprints,
     !jewelryShown || stage === "middle" ? "" : "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",

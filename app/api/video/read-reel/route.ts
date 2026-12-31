@@ -1,8 +1,7 @@
 import { checkLimit } from "@/lib/limits";
 import { JewelryTypeSchema, listPieces } from "@/lib/brief";
 import { VIDEO_MODEL, fileToPart, generateJson, hasGeminiKey, videoFps, type Part } from "@/lib/gemini";
-import { Facts, Measured, Plans, complete, factsQuestion, planFromFacts, plansQuestion, snap, toPrompt } from "@/lib/reel-reading";
-import { WORN } from "@/lib/worn";
+import { Measured, Plans, checkQuestion, readQuestion, snap, toPrompt } from "@/lib/reel-reading";
 import { z } from "zod";
 
 export const maxDuration = 180;
@@ -25,8 +24,8 @@ function readJson(form: FormData, key: string): unknown {
 /**
  * POST (form: reference video, types, noModel, modelDescription, measured?, strip*, notes?) → { options: [{ id, label, hint, prompt }] }:
  * the uploaded Reel read into prompt options the user picks from and edits, one line per shot ("0–1.5s: action").
- * The browser measures the cuts and camera; the AI logs what is in every shot, then writes the
- * brand's version from that log while watching again. Nothing is generated or charged here.
+ * The browser measures the cuts and camera; the AI reads the pictures at many frames per second, then checks its own
+ * plan against the Reel. Nothing is generated or charged here.
  */
 export async function POST(request: Request) {
   const limited = checkLimit(request, "brief");
@@ -57,20 +56,18 @@ export async function POST(request: Request) {
     for (const [i, strip] of strips.entries()) seen.push({ text: `Shot ${i + 1}, first, middle and last moment:` }, await fileToPart(strip));
     const ask = { one, pieces, noModel, model, measured, notes };
 
-    // First the plain facts of every shot, then the brand's version written from them while looking again.
-    const facts = Facts.parse(await generateJson([...seen, { text: factsQuestion(ask) }], { model: VIDEO_MODEL, temperature: 0 }));
-    const worn = [...new Set(types)].map((x) => WORN[x] ?? `the ${x}`).join("; ");
-    const written = await generateJson([...seen, { text: plansQuestion(facts, ask, worn) }], { model: VIDEO_MODEL, temperature: 0.1 })
+    const draft = Plans.parse(await generateJson([...seen, { text: readQuestion(ask) }], { model: VIDEO_MODEL, temperature: 0.1 }));
+    // The check can only improve the draft: if it fails, the draft is still a good reading.
+    const plans = await generateJson([...seen, { text: checkQuestion(draft, ask) }], { model: VIDEO_MODEL, temperature: 0 })
       .then((json) => Plans.parse(json))
       .catch((err) => {
-        console.warn("writing the plan failed, using the log:", err instanceof Error ? err.message : err);
-        return planFromFacts(facts, one);
+        console.warn("reel check skipped:", err instanceof Error ? err.message : err);
+        return draft;
       });
-    const finish = (lines: Plans["hook"]) => toPrompt(complete(snap(lines, measured), { ...facts, shots: snap(facts.shots, measured) }, one));
 
     const options = [
-      { ...OPTION_LABELS.shotForShot, prompt: finish(written.shotForShot) },
-      { ...OPTION_LABELS.hook, prompt: finish(written.hook) },
+      { ...OPTION_LABELS.shotForShot, prompt: toPrompt(snap(plans.shotForShot, measured)) },
+      { ...OPTION_LABELS.hook, prompt: toPrompt(snap(plans.hook, measured)) },
     ].filter((o) => o.prompt);
     if (!options.length) throw new Error("No shots found in the Reel.");
     return Response.json({ options });

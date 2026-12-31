@@ -224,7 +224,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         if (watched.strips.reduce((n, b) => n + b.size, 0) < room) watched.strips.forEach((b, i) => form.append("strip", b, `shot-${i + 1}.jpg`));
       }
       if (notes.length) form.set("notes", JSON.stringify(notes));
-      setReadStep("Reading every shot of the Reel, then writing your version… (about 2 minutes, keep this page open)");
+      setReadStep("Reading the Reel, then checking the plan against it… (about 40 seconds)");
       form.set("reference", reference);
       form.set("types", JSON.stringify(types));
       form.set("noModel", noModel ? "1" : "");

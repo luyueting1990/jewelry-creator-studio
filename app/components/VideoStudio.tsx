@@ -507,7 +507,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     if (anchor) form.append("anchor", new File([anchor], "anchor.jpg", { type: "image/jpeg" }));
     if (startOf) form.append("start", new File([startOf], "start.jpg", { type: "image/jpeg" }));
     if (same) form.append("same", new File([same], "same.jpg", { type: "image/jpeg" }));
-    const helps = helpPhotos.filter((h) => mentions(text, h.name));
+    // A picture drawn from its partner's already shows what that scene took from a help photo: sent again, it would be redrawn in another spot.
+    const texts = plan.shots.map((x) => plainText(x.prompt));
+    const partner = same ? plan.shots[framePartner(texts, i)]?.prompt ?? "" : "";
+    const helps = more.stage ? [] : helpPhotos.filter((h) => mentions(text, h.name) && !mentions(partner, h.name));
     helps.forEach((h) => form.append("help", h.file));
     form.set("helpNames", JSON.stringify(helps.map((h) => h.name)));
     const res = await fetch("/api/video/keyframe", { method: "POST", body: form });

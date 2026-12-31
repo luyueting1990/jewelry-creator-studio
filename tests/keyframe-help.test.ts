@@ -63,6 +63,8 @@ describe("pictures of a transformation", () => {
     if (stage) form.set("stage", stage);
     form.append("product0", pic("p.jpg", "PRODUCT"));
     if (stage && stage !== "before") form.append("same", pic("s.jpg", "STARTPIC"));
+    form.append("help", pic("h.jpg", "ROSEPIC"));
+    form.set("helpNames", '["rose"]');
     await POST(new Request("http://x/api", { method: "POST", body: form }));
     return JSON.stringify(sent.parts);
   };
@@ -85,6 +87,17 @@ describe("pictures of a transformation", () => {
     expect(mid).toContain("every hand and finger exactly the same");
     expect(end).toContain("unless the Shot says they let go or leave");
     expect(sent.checks).toHaveLength(1);
+  });
+  it("uses a help photo only for the first picture, and shows one thing at a time halfway", async () => {
+    const shot = "A hand holds @rose next to her ear. The rose turns into the earring in the fingers";
+    expect(await at(shot)).toContain(b64("ROSEPIC"));
+    const mid = await at(shot, "middle");
+    expect(mid).not.toContain(b64("ROSEPIC"));
+    expect(mid).not.toContain("HELP PHOTO");
+    expect(mid).toContain("nothing of the real rose is left");
+    expect(mid).toContain("the earring is not worn, held or lying anywhere else yet");
+    expect(mid).not.toContain("how they sit on the ear");
+    expect(await at(shot, "after")).not.toContain(b64("ROSEPIC"));
   });
   it("never happens when the scene doesn't say so", async () => {
     expect(await at("A hand holds the earring", "middle")).not.toMatch(/HALFWAY|THE CHANGE/);

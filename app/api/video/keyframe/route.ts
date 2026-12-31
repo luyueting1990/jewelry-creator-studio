@@ -50,10 +50,12 @@ export async function POST(request: Request) {
     .slice(0, MAX_HELP_PHOTOS)
     .map((file, i) => ({ file, name: cleanName(helpNames[i] ?? "") }))
     .filter((h) => h.name && mentions(written, h.name));
-  const shot = pointAtPhotos(written, helps.map((h) => h.name));
   // A transformation is made only when this scene's own text asks for one ("the rose turns into the earring").
   const change = findChange(plainText(written));
   const stage: Stage | null = change ? (z.enum(["before", "middle", "after"]).catch("before").parse(form.get("stage")) as Stage) : null;
+  // The later pictures of a change are edits of its first one, which already shows the help photos: sending them again would bring the old thing back.
+  if (stage && stage !== "before") helps.length = 0;
+  const shot = pointAtPhotos(written, helps.map((h) => h.name));
   // Only a hand, or nobody: no model is added, and no jewelry the scene doesn't name.
   const alone = nobodyIn(plainText(written));
   const jewelryShown = change ? showsJewelry(change, stage!) : !alone || namesJewelry(plainText(written));
@@ -141,7 +143,7 @@ export async function POST(request: Request) {
       : stage === "before"
         ? `THIS PICTURE IS THE MOMENT BEFORE THE CHANGE, and that overrides the Shot: later ${change.from} becomes ${change.to}, but nothing has changed yet. Show ${change.from} complete, real, natural and at its real size, exactly where the Shot puts it and held or placed the way the Shot says. ${jewelryShown ? "" : `There is NO jewelry anywhere in this picture: not in the hand, not on her ears, neck or fingers, and no sign of ${change.to}.`}`
         : stage === "middle"
-          ? `THIS PICTURE IS HALFWAY THROUGH THE CHANGE, and that overrides the Shot and every size rule: ${change.from} is becoming ${change.to}. It is ONE single object, exactly where it was, still held or resting exactly the same way, with a size in between the two. It still has the outline, the pose and the parts of ${change.from}, but every part of it is now made of the real materials, colors and finish of ${change.to}, as if ${change.from} had been crafted as ${change.to} at a larger size. The whole object has changed evenly: not half and half, not two objects side by side or joined, no extra stone or part added next to it, not a see-through overlay, nothing floating, no smoke, sparkles or light effects.`
+          ? `THIS PICTURE IS HALFWAY THROUGH THE CHANGE, and that overrides the Shot and every size rule: ${change.from} is becoming ${change.to}. It is ONE single object, exactly where it was, still held or resting exactly the same way, with a size in between the two. It still has the outline, the pose and the parts of ${change.from}, but every part of it is now made of the real materials, colors and finish of ${change.to}, as if ${change.from} had been crafted as ${change.to} at a larger size. The whole object has changed evenly: not half and half, not two objects side by side or joined, no extra stone or part added next to it, not a see-through overlay, nothing floating, no smoke, sparkles or light effects. Every part of it has changed, small parts like leaves too: nothing of the real ${change.from.replace(/^(?:the|a|an|her|his|my|your|our|this)\s+/i, "").replace(/^real\s+/i, "")} is left. It is the only one: ${change.to} is not worn, held or lying anywhere else yet.`
           : `THIS PICTURE IS THE MOMENT THE CHANGE IS FINISHED, and that overrides the Shot: ${change.from} is completely gone and ${change.to} is there instead, exactly where the Shot says it ends up; when the Shot doesn't say, exactly where ${change.from} was, held or resting the same way, at its own real size.${jewelryShown ? "" : " There is no jewelry in this picture any more."}`;
   const prompt = [
     startFrame
@@ -159,9 +161,11 @@ export async function POST(request: Request) {
     helps.length
       ? `This Shot uses ${helps.map((h) => `HELP PHOTO "${h.name}"`).join(" and ")}: it must be clearly recognizable. A place from a HELP PHOTO replaces the look's and the ANCHOR's background. If the Shot is only about an object from a HELP PHOTO and names no jewelry and no person, show only what the Shot says and leave the jewelry out.`
       : "",
-    !jewelryShown ? "" : "The PIECE jewelry is the hero: copy it from its photos, never redesign it. Keep the same parts and exactly how they sit on the ear, as in the worn product photos (for example a front piece on the lobe with a post through the piercing and a part hanging from behind the lobe stays exactly that way; never turn it into a hook earring or a dangle hanging under the front piece), the same silhouette, every line and opening, colors, metal and proportions and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
+    stage === "middle"
+      ? "Take only the materials, colors, finish and small details of the PIECE from its photos, not how it is worn or its size."
+      : !jewelryShown ? "" : "The PIECE jewelry is the hero: copy it from its photos, never redesign it. Keep the same parts and exactly how they sit on the ear, as in the worn product photos (for example a front piece on the lobe with a post through the piercing and a part hanging from behind the lobe stays exactly that way; never turn it into a hook earring or a dangle hanging under the front piece), the same silhouette, every line and opening, colors, metal and proportions and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
     ...blueprints,
-    !jewelryShown ? "" : "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
+    !jewelryShown || stage === "middle" ? "" : "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",
     closeUp && !change ? "In this close-up the jewelry is large: it fills at least a quarter of the frame, tack-sharp, every detail visible." : "",
     noModel || alone || change ? "" : "Unless the Shot says the jewelry is held or placed somewhere: earrings are worn on her ears (both ears if visible), placed exactly as in the worn product photos, at true size, never floating. When the Shot says a hand holds an earring, the hand holds exactly what the Shot says, the way the Shot says, at true size. When the Shot shows her AND a hand holding earrings (a reveal), she ALSO wears the same earrings on her ears: frame her close enough (head and shoulders or closer), hair tucked behind her ears, so the earrings on her ears are clearly visible and in focus, as well as the pair in the hand.",
     jewelryShown ? `Each PIECE keeps its own type (${types.data.join(", ")}): never turn it into a different kind of jewelry (an earring never becomes a ring or pendant).` : "",
@@ -209,7 +213,7 @@ export async function POST(request: Request) {
     if (check?.major) {
       // One redraw that names exactly what was wrong.
       const redrawn = await generateImage(
-        [...parts, { text: `${prompt}\nA previous attempt got the jewelry wrong: ${check.problems}. Fix that: match the PIECE photos exactly.` }],
+        [...baseParts, ...parts, { text: `${prompt}\nA previous attempt got the jewelry wrong: ${check.problems}. Fix that: match the PIECE photos exactly.` }],
         "9:16",
       ).catch((e) => {
         console.warn("redraw failed, keeping the first picture:", e instanceof Error ? e.message : e);

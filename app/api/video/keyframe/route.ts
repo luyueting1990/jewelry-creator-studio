@@ -208,11 +208,15 @@ export async function POST(request: Request) {
     const check = !jewelryShown || stage === "middle" ? null : await checkJewelryMatch(productParts, image, helps.length || change ? shot : undefined).catch(() => null);
     if (check?.major) {
       // One redraw that names exactly what was wrong.
-      image = await generateImage(
+      const redrawn = await generateImage(
         [...parts, { text: `${prompt}\nA previous attempt got the jewelry wrong: ${check.problems}. Fix that: match the PIECE photos exactly.` }],
         "9:16",
-      );
-      const again = await checkJewelryMatch(productParts, image, helps.length || change ? shot : undefined).catch(() => null);
+      ).catch((e) => {
+        console.warn("redraw failed, keeping the first picture:", e instanceof Error ? e.message : e);
+        return null; // the first picture is already paid for: show it with its warning instead of losing it
+      });
+      if (redrawn) image = redrawn;
+      const again = !redrawn ? check : await checkJewelryMatch(productParts, image, helps.length || change ? shot : undefined).catch(() => null);
       if (again?.major) warning = again.problems || "The jewelry may not match exactly. Try Redo.";
     }
     return Response.json({ image, warning, pass: charged && uid ? videoPass(uid) : String(form.get("pass") ?? "") });

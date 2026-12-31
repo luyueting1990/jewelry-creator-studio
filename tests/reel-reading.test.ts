@@ -62,7 +62,7 @@ describe("reading a Reel", () => {
     const { options } = await (await send()).json();
     expect(options[0].prompt).toContain("Nobody is there.");
     expect(options[0].prompt).toContain("same frame as shot 1");
-    expect(options[0].prompt).toContain("the ring is on her finger");
+    expect(options[0].prompt).toContain("The ring is on her finger");
     expect(options[0].prompt).not.toContain("bead");
   });
   it("still reads when a model refuses the frame rate", async () => {
@@ -82,7 +82,7 @@ describe("plans", () => {
   it("replaces any item of the Reel that is still named", () => {
     const out = complete([line(1.5, "Hard cut: a hand holds a pair of black sunglasses in a marble hall."), line(2.25, "Hard cut: the hand puts sunglasses on her head."), line(3.2, "Hard cut: POV shot holding the light blue spotted scarf.")], facts, "earring").map((l) => l.action);
     expect(out[0]).toBe("Hard cut: a hand holds the earring in a marble hall.");
-    expect(out[1]).toContain("the hand puts the earring on her head");
+    expect(out[1]).toContain("The hand puts the earring on her head");
     expect(out[2]).toBe("Hard cut: nobody is there. POV shot holding the earring.");
     expect(complete([line(0, "A hand holds the ring.")], facts, "ring")[0].action).toBe("A hand holds the ring."); // the same kind of thing
   });

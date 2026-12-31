@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { VIDEO_SHOOTS } from "@/lib/packs";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
 /** Top-right: "Sign in", or the user's email with links to their shoots and sign out. */
@@ -84,7 +85,7 @@ export function AccountMenu() {
                 <strong>{balance ?? "–"}</strong> {balance === 1 ? "shoot" : "shoots"} left
               </>
             )}
-            <span className="block text-xs text-stone-500">1 shoot = up to 4 photos or 1 Reel</span>
+            <span className="block text-xs text-stone-500">1 shoot = up to 4 photos. A Reel is {VIDEO_SHOOTS}.</span>
           </p>
           <Link
             href="/account#buy"

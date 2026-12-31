@@ -2,7 +2,8 @@ import { checkLimit } from "@/lib/limits";
 import { chargeFilm, currentUserId, currentUserIsOwner, refundCredits } from "@/lib/credits";
 import { hasFalKey, submitVideo, submitWanClip } from "@/lib/fal";
 import { MAX_MOTION } from "@/lib/motion-prompt";
-import { checkShootPass, filmTicket } from "@/lib/pass";
+import { SCENE_SHOOTS } from "@/lib/packs";
+import { checkVideoPass, filmTicket } from "@/lib/pass";
 import { z } from "zod";
 
 export const maxDuration = 60;
@@ -34,8 +35,8 @@ export async function POST(request: Request) {
   if (!body.success) return Response.json({ error: "Make the stills first." }, { status: 400 });
   const uid = await currentUserId();
   const owner = await currentUserIsOwner().catch(() => false);
-  if (!uid || (!owner && !checkShootPass(uid, body.data.pass))) return Response.json({ error: "Make the stills first (they include the video)." }, { status: 403 });
-  const refused = await chargeFilm("film", `clip:${body.data.scene}:${body.data.pass}`);
+  if (!uid || (!owner && !checkVideoPass(uid, body.data.pass))) return Response.json({ error: "Make the stills first (they include the video)." }, { status: 403 });
+  const refused = await chargeFilm(SCENE_SHOOTS, "film", `clip:${body.data.scene}:${body.data.pass}`);
   if (refused) return refused;
   try {
     const { change = false } = body.data;
@@ -45,9 +46,9 @@ export async function POST(request: Request) {
       owner && body.data.engine === "wan"
         ? await submitWanClip(body.data.image, motion, avoid)
         : await submitVideo(body.data.image, motion, 5, avoid, body.data.end);
-    return Response.json({ id, ticket: filmTicket(uid, id, "again") });
+    return Response.json({ id, ticket: filmTicket(uid, id, "again", SCENE_SHOOTS) });
   } catch (err) {
-    await refundCredits(1, "film failed");
+    await refundCredits(SCENE_SHOOTS, "film failed");
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't animate it" }, { status: 502 });
   }
 }

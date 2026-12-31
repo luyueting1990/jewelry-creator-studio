@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { dollars, PACKS, type PackId } from "@/lib/packs";
+import { dollars, PACKS, VIDEO_SHOOTS, type PackId } from "@/lib/packs";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
 type CreditEvent = { id: string; delta: number; reason: string; created_at: string; stripe_session: string | null };
@@ -19,11 +19,13 @@ const REASON: Record<string, string> = {
   "keyframe failed": "Refund: pictures failed",
 };
 
-/** The film that comes with a video is booked as +1 and -1: together they are nothing, so neither is shown. */
+/** The film that comes with a video is booked as a plus and a minus: together they are nothing, so neither is shown. */
 function withoutPairs(events: CreditEvent[]): CreditEvent[] {
-  const included = events.filter((e) => e.reason === "film included");
-  const films = events.filter((e) => e.reason === "film");
-  const hide = new Set(included.slice(0, films.length).flatMap((e, i) => [e.id, films[i].id]));
+  const hide = new Set<string>();
+  for (const e of events.filter((x) => x.reason === "film included")) {
+    const film = events.find((x) => x.reason === "film" && x.delta === -e.delta && !hide.has(x.id));
+    if (film) [e.id, film.id].forEach((id) => hide.add(id));
+  }
   return events.filter((e) => !hide.has(e.id));
 }
 
@@ -108,7 +110,7 @@ export default function Account() {
           {balance ?? "–"} <span className="font-sans text-base font-normal text-stone-500">shoots left</span>
         </p>
         <p className="mt-1 text-xs text-stone-500">
-          1 shoot = 4 photos, 1 video, or 1 video revision (the whole video or one part of it). Regenerating a photo is included (3 times), and so is changing a video&apos;s colors.
+          A photo shoot (up to 4 photos) is 1 shoot. A video is {VIDEO_SHOOTS} shoots. Filming a scene of it again is 1 shoot, or {VIDEO_SHOOTS} for the whole video. Regenerating a photo is included (3 times), and so is changing a video&apos;s colors.
         </p>
         <h3 id="buy" className="mt-5 text-sm font-semibold">Buy more shoots</h3>
         <div className="mt-2 grid gap-3 sm:grid-cols-3">

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const sent = vi.hoisted(() => ({ parts: [] as unknown[], checks: [] as unknown[][] }));
+const sent = vi.hoisted(() => ({ parts: [] as unknown[], checks: [] as unknown[][], charged: [] as number[], owner: false }));
 vi.mock("@/lib/limits", () => ({ checkLimitUnlessOwner: async () => null }));
-vi.mock("@/lib/credits", () => ({ chargeCredits: async () => null, currentUserId: async () => "u1", refundCredits: async () => {} }));
-vi.mock("@/lib/pass", () => ({ checkShootPass: () => true, shootPass: () => "p" }));
+vi.mock("@/lib/credits", () => ({ chargeCredits: async (n: number) => { sent.charged.push(n); return null; }, currentUserIsOwner: async () => sent.owner, currentUserId: async () => "u1", refundCredits: async () => {} }));
+vi.mock("@/lib/pass", () => ({ checkVideoPass: (_: string, pass: string) => pass === "p", videoPass: () => "p" }));
 vi.mock("@/lib/closeup", () => ({ closeUpFromWornPhoto: async () => { throw new Error("not in this test"); } }));
 vi.mock("@/lib/gemini", async (real) => ({
   ...(await real<typeof import("@/lib/gemini")>()),
@@ -86,5 +86,35 @@ describe("pictures of a transformation", () => {
   });
   it("never happens when the scene doesn't say so", async () => {
     expect(await at("A hand holds the earring", "middle")).not.toMatch(/HALFWAY|THE CHANGE/);
+  });
+});
+
+describe("what the pictures of a video cost", () => {
+  const at = async (pass: string, more: Record<string, string | File> = {}) => {
+    sent.charged = [];
+    const form = new FormData();
+    form.set("types", '["earring"]');
+    form.set("brief", JSON.stringify({ lighting: "day", framing: "close", pose: "still", background: "studio wall", palette: ["red"], mood: "joyful", camera: "static" }));
+    form.set("shot", "She turns her head");
+    form.set("pass", pass);
+    form.append("product0", pic("p.jpg", "PRODUCT"));
+    Object.entries(more).forEach(([k, v]) => form.append(k, v));
+    const res = await POST(new Request("http://x/api", { method: "POST", body: form }));
+    return { status: res.status, pass: (await res.json()).pass };
+  };
+  beforeEach(() => { sent.owner = false; });
+  it("charges the whole video with the first picture, and nothing for the rest", async () => {
+    expect((await at("")).pass).toBe("p");
+    expect(sent.charged).toEqual([3]);
+    await at("p", { anchor: pic("a.jpg", "A") });
+    await at("p", { fix: "smaller hand" });
+    expect(sent.charged).toEqual([]);
+  });
+  it("never charges a whole video for changing one picture of an old one", async () => {
+    expect((await at("old", { anchor: pic("a.jpg", "A") })).status).toBe(403);
+    expect((await at("old", { fix: "smaller hand" })).status).toBe(403);
+    expect(sent.charged).toEqual([]);
+    sent.owner = true;
+    expect((await at("old", { fix: "smaller hand" })).status).toBe(200);
   });
 });

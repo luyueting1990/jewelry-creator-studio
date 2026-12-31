@@ -6,16 +6,17 @@ import { z } from "zod";
 
 const Body = z.object({ id: z.string().regex(/^[\w-]{8,100}$/), ticket: z.string().max(200) });
 
-/** POST { id, ticket }: gives the shoot back when a film the user paid for really failed. The film service decides, not the browser. */
+/** POST { id, ticket }: gives the shoots back when a film the user paid for really failed. The film service decides, not the browser. */
 export async function POST(request: Request) {
   const limited = checkLimit(request, "light");
   if (limited) return limited;
   const body = Body.safeParse(await request.json().catch(() => null));
   if (!body.success || !hasFalKey()) return Response.json({ error: "Unknown film" }, { status: 400 });
   const uid = await currentUserId();
-  if (!uid || !checkFilmTicket(uid, body.data.id, body.data.ticket)) return Response.json({ error: "Unknown film" }, { status: 403 });
+  const paid = uid ? checkFilmTicket(uid, body.data.id, body.data.ticket) : null;
+  if (!uid || !paid) return Response.json({ error: "Unknown film" }, { status: 403 });
   const status = await videoStatus(body.data.id).catch(() => null);
-  if (status?.status !== "failed") return Response.json({ refunded: false });
-  if (!(await currentUserIsOwner())) await refundFilm(uid, body.data.id);
+  if (status?.status !== "failed" || !paid.back) return Response.json({ refunded: false });
+  if (!(await currentUserIsOwner())) await refundFilm(uid, body.data.id, paid.back);
   return Response.json({ refunded: true });
 }

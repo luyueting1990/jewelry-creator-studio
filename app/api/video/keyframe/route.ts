@@ -1,8 +1,9 @@
 import { checkLimitUnlessOwner } from "@/lib/limits";
-import { chargeCredits, currentUserId, refundCredits } from "@/lib/credits";
+import { chargeCredits, currentUserId, currentUserIsOwner, refundCredits } from "@/lib/credits";
 import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces } from "@/lib/brief";
 import { checkJewelryMatch, describePiece, fileToPart, generateImage, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
-import { checkShootPass, shootPass } from "@/lib/pass";
+import { VIDEO_SHOOTS } from "@/lib/packs";
+import { checkVideoPass, videoPass } from "@/lib/pass";
 import { lookLine } from "@/lib/looks";
 import { findChange, showsJewelry, type Stage } from "@/lib/change";
 import { closeUpFromWornPhoto } from "@/lib/closeup";
@@ -27,7 +28,7 @@ async function describeHelp(names: string[], photos: Part[]): Promise<string[]> 
 
 /**
  * Image-first mini movie, step 1: the opening still of one shot (Nano Banana), checked against the real jewelry.
- * The first still of a set costs 1 shoot and returns a pass; the other stills, redos and animating are free with it.
+ * The first still pays for the whole video and returns a pass; the other stills, redos and the first filming are included with it.
  * Later stills get the first one as "anchor" so every shot has the same model, outfit and light.
  */
 export async function POST(request: Request) {
@@ -170,9 +171,12 @@ export async function POST(request: Request) {
     .join("\n");
 
   const uid = await currentUserId();
-  const charged = !(uid && checkShootPass(uid, String(form.get("pass") ?? "")));
+  const charged = !(uid && checkVideoPass(uid, String(form.get("pass") ?? "")));
   if (charged) {
-    const refused = await chargeCredits(1, "video");
+    // Only a first picture may start a new video: a picture that follows another one must never be charged as a whole video.
+    const follows = Boolean(fix) || ["anchor", "start", "same"].some((k) => files(form, k).length);
+    if (follows && uid && !(await currentUserIsOwner().catch(() => false))) return Response.json({ error: "This video is more than a day old, so its pictures can't be changed any more. Make a new video to change them." }, { status: 403 });
+    const refused = await chargeCredits(VIDEO_SHOOTS, "video");
     if (refused) return refused;
   }
   try {
@@ -192,7 +196,7 @@ export async function POST(request: Request) {
         console.warn("masked close-up failed, drawing instead:", e instanceof Error ? e.message : e);
         return null;
       });
-      if (exact) return Response.json({ image: exact, warning, exact: true, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
+      if (exact) return Response.json({ image: exact, warning, exact: true, pass: charged && uid ? videoPass(uid) : String(form.get("pass") ?? "") });
     }
     let image = await generateImage([...baseParts, ...parts, { text: prompt }], "9:16");
     // The half-changed thing and a picture without the jewelry can't match the product photos, so only real ones are checked.
@@ -206,9 +210,9 @@ export async function POST(request: Request) {
       const again = await checkJewelryMatch(productParts, image, helps.length || change ? shot : undefined).catch(() => null);
       if (again?.major) warning = again.problems || "The jewelry may not match exactly. Try Redo.";
     }
-    return Response.json({ image, warning, pass: charged && uid ? shootPass(uid) : String(form.get("pass") ?? "") });
+    return Response.json({ image, warning, pass: charged && uid ? videoPass(uid) : String(form.get("pass") ?? "") });
   } catch (err) {
-    if (charged) await refundCredits(1, "keyframe failed");
+    if (charged) await refundCredits(VIDEO_SHOOTS, "keyframe failed");
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't make the still" }, { status: 502 });
   }
 }

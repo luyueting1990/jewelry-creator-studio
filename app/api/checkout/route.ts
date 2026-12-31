@@ -1,5 +1,5 @@
 import { currentUserId } from "@/lib/credits";
-import { PACKS } from "@/lib/packs";
+import { PACKS, VIDEO_SHOOTS } from "@/lib/packs";
 import { stripe } from "@/lib/stripe";
 
 /** POST { pack } → { url } of a Stripe Checkout page for that pack of shoots. */
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
         price_data: {
           currency: "usd",
           unit_amount: pack.priceCents,
-          product_data: { name: `Never Post Boring: ${pack.name}`, description: "Each shoot is 4 photos or 1 video." },
+          product_data: { name: `Never Post Boring: ${pack.name}`, description: `A photo shoot (up to 4 photos) is 1 shoot. A video is ${VIDEO_SHOOTS} shoots.` },
         },
       },
     ],

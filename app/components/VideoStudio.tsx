@@ -8,6 +8,7 @@ import { createShoot, saveShot } from "@/lib/library";
 import { PhotoPicker } from "./PhotoPicker";
 import { ChipRow } from "./ChipRow";
 import { useOwner } from "./useOwner";
+import { VIDEO_SHOOTS, refilmShoots, shoots } from "@/lib/packs";
 import { ANGLES, MOTIONS, MOVES } from "@/lib/motion";
 import { parseReelPrompt } from "@/lib/reel-prompt";
 import { MAX_MOTION, plainMotion } from "@/lib/motion-prompt";
@@ -138,6 +139,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const [vibe, setVibe] = useState<PickedVibe | null>(null);
   // The scenes tapped under "Something wrong?"; empty means the text says it, or the app finds it.
   const [picked, setPicked] = useState<number[]>([]);
+  // The app found that a revision needs more than one scene, so it waits for the user to agree to the price.
+  const [askPrice, setAskPrice] = useState(false);
   const promptBox = useRef<HTMLTextAreaElement | null>(null);
   const lastShot = useRef(0); // the shot box the user typed in last
   const timers = useRef<number[]>([]);
@@ -170,7 +173,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   const busy = versions.some((v) => v.status === "processing");
   const owner = useOwner();
 
-  /** The film really failed: the shoot goes back to the account. */
+  /** The film really failed: its shoots go back to the account. */
   async function refund(id: string, ticket?: string): Promise<boolean> {
     if (!ticket) return false;
     const res = await fetch("/api/video/refund", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, ticket }) }).catch(() => null);
@@ -188,7 +191,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         return;
       }
       const back = json.status === "failed" && (await refund(id, ticket));
-      setVersions((all) => all.map((v) => (v.id === id ? { ...v, ...json, ...(back ? { error: `${json.error ?? "it didn't come out"}. Your shoot was given back.` } : {}) } : v)));
+      setVersions((all) => all.map((v) => (v.id === id ? { ...v, ...json, ...(back ? { error: `${json.error ?? "it didn't come out"}. Your shoots were given back.` } : {}) } : v)));
     };
     timers.current.push(window.setTimeout(tick, 2000));
   }
@@ -668,7 +671,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       await sleep(5000);
       const st = await fetch(`/api/video/${encodeURIComponent(id)}`).then((r) => r.json());
       if (st.status === "done" && st.url) return st.url as string;
-      if (st.status !== "processing") throw new Error(`${st.error || "the film failed"}${(await refund(id, ticket)) ? ". Your shoot was given back" : ""}`);
+      if (st.status !== "processing") throw new Error(`${st.error || "the film failed"}${(await refund(id, ticket)) ? ". Your shoots were given back" : ""}`);
     }
   }
 
@@ -724,7 +727,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       const pieces: CutPiece[] = old ? [...old.pieces] : [];
 
       /** Films these scenes together, checks them, and finds where each one starts in the new film. */
-      const film = async (some: number[], fix: string[], pay: { revise?: boolean; retry?: { id: string; pass: string } }) => {
+      const film = async (some: number[], fix: string[], pay: { revise?: boolean; part?: boolean; retry?: { id: string; pass: string } }) => {
         const part = some.map((i) => shots[i]);
         // A moment of a scene that stays, so the new film matches the rest of the video.
         const near = everything.filter((i) => !some.includes(i) && pieces[i]).sort((a, b) => Math.abs(a - some[0]) - Math.abs(b - some[0]))[0];
@@ -757,7 +760,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       };
 
       const revising = versions.some((v) => v.length && !v.recolored);
-      const first = await film(wanted, fixes, { revise: revising });
+      const first = await film(wanted, fixes, { revise: revising, part: Boolean(old) });
       files.set(first.name, first.blob);
       wanted.forEach((i, k) => place(i, first.pieces[k]));
       let serious = first.serious;
@@ -766,7 +769,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         const bad = [...new Set(serious.map((p) => p.shot - 1))].sort((a, b) => a - b);
         setCutting(`The check found a problem in scene ${bad.map((i) => i + 1).join(" and ")} (${serious[0].what.slice(0, 80)}). Filming only that again, on us…`);
         try {
-          const second = await film(bad, [...fixes, ...serious.map((p) => `Shot ${bad.indexOf(p.shot - 1) + 1}: ${p.fix}`)], { retry: { id: first.id, pass: first.retry } });
+          const second = await film(bad, [...fixes, ...serious.map((p) => `Shot ${bad.indexOf(p.shot - 1) + 1}: ${p.fix}`)], { part: bad.length < scenes.length, retry: { id: first.id, pass: first.retry } });
           files.set(second.name, second.blob);
           for (const [k, i] of bad.entries()) {
             const was = serious.filter((p) => p.shot === i + 1);
@@ -823,6 +826,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       });
       setRevision("");
       setPicked([]);
+      setAskPrice(false);
       return true;
     } catch (e) {
       setError(`Couldn't make the video: ${e instanceof Error ? e.message : String(e)}`);
@@ -835,7 +839,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   /** The scenes this revision is about, as far as the user said it: tapped, or named in the text. */
   const saidParts = cut ? (picked.length ? picked : namedParts(revision, cut.shots)) : [];
 
-  /** The user says what to change, and which part if they want: only that part is filmed again (1 shoot). */
+  /** What filming these scenes again costs: 1 shoot a scene, or the price of a new video for all of it. */
+  const fixPrice = (parts: number[]) => refilmShoots(parts.length, Boolean(cut) && parts.length >= cut!.shots.length);
+
+  /** The user says what to change, and which part if they want: only that part is filmed again. */
   async function revisePart() {
     const note = revision.trim();
     if (!note || !cut) return;
@@ -853,6 +860,14 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       console.warn("Couldn't look for the part:", e);
     }
     if (!parts.length) parts = cut.shots.map((_, i) => i);
+    // The button said 1 shoot. When the app finds that more scenes are needed, the user sees the new price and decides.
+    if (!saidParts.length && !owner && fixPrice(parts) > 1) {
+      setPicked(parts);
+      setAskPrice(true);
+      setCutting("");
+      return;
+    }
+    setAskPrice(false);
     // A transformation asked for in the revision becomes part of that scene's own text, with its pictures.
     let shots: PlanShot[] = cut.shots;
     if (findChange(note)) {
@@ -863,7 +878,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       }
     }
     // What is wrong with one scene of this video is not a lesson for the next one; a general remark is.
-    if (!saidParts.length && shots === cut.shots) setNotes(saveNotes(addNote(notes, note)));
+    if ((!saidParts.length || askPrice) && shots === cut.shots) setNotes(saveNotes(addNote(notes, note)));
     await filmInOne([withoutPart(note)], { of: cut, only: parts, shots, pictures });
   }
 
@@ -893,7 +908,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
               setStills((all) => all && all.map((x, j) => (j === i ? { ...x, clip: st.url } : x)));
               return st.url as string;
             }
-            if (st.status !== "processing") throw new Error(`${st.error || "a scene failed"}${(await refund(json.id, json.ticket)) ? ". Your shoot was given back" : ""}`);
+            if (st.status !== "processing") throw new Error(`${st.error || "a scene failed"}${(await refund(json.id, json.ticket)) ? ". Your shoots were given back" : ""}`);
           }
         }),
       );
@@ -1081,7 +1096,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
               disabled={reading || !reelPrompt.trim() || Boolean(cutting) || generate !== "" || Boolean(stills?.some((s) => s.busy))}
               className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-50"
             >
-              {generate !== "" || stills?.some((s) => s.busy) ? "Making the pictures…" : cutting ? cutting : "🎬 Make my video (1 shoot)"}
+              {generate !== "" || stills?.some((s) => s.busy) ? "Making the pictures…" : cutting ? cutting : `🎬 Make my video (${shoots(VIDEO_SHOOTS)})`}
             </button>
             <button
               type="button"
@@ -1123,6 +1138,9 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
               </span>
             )}
           </div>
+          {!versions.length && !owner && (
+            <p className="mt-2 text-xs text-stone-600">Both ways cost the same: {shoots(VIDEO_SHOOTS)} for the whole video, with its pictures.</p>
+          )}
         </div>
       )}
 
@@ -1318,7 +1336,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {!stills ? (
                       reelMode ? null : <button type="button" onClick={makeStills} className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white">
-                        🖼️ Make the stills (1 shoot)
+                        🖼️ Make the video&apos;s stills ({shoots(VIDEO_SHOOTS)}, filming included)
                       </button>
                     ) : (
                       <>
@@ -1330,7 +1348,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                         >
                           {cutting ||
                             (reelMode && versions.some((v) => v.length)
-                              ? "🎬 Film it all again (1 shoot)"
+                              ? `🎬 Film it all again (${shoots(VIDEO_SHOOTS)})`
                               : stills.some((s) => s.clip)
                               ? "🎬 Film the scenes you changed (1 shoot each)"
                               : reelMode
@@ -1357,7 +1375,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                   disabled={making || busy}
                   className="rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-60"
                 >
-                  {making ? "Filming… about 2 minutes, keep this page open" : versions.length ? "🎬 Film this plan" : "🎬 Film it (1 shoot)"}
+                  {making ? "Filming… about 2 minutes, keep this page open" : `🎬 ${versions.length ? "Film this plan" : "Film it"} (${shoots(VIDEO_SHOOTS)})`}
                 </button>
                 <button type="button" onClick={makePlan} disabled={planning} className="rounded-full border border-stone-300 px-4 py-2 text-xs disabled:opacity-50">
                   {planning ? "Thinking…" : "New idea"}
@@ -1377,7 +1395,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
             disabled={making}
             className="mt-5 rounded-full bg-black px-6 py-3 text-sm font-medium text-white disabled:opacity-60"
           >
-            {making ? "Filming… about 2 minutes, keep this page open" : "Make the video"}
+            {making ? "Filming… about 2 minutes, keep this page open" : `Make the video (${shoots(VIDEO_SHOOTS)})`}
           </button>
         )
       ) : (
@@ -1422,7 +1440,13 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                   <input
                     aria-label="What to change in the video"
                     value={revision}
-                    onChange={(e) => setRevision(e.target.value)}
+                    onChange={(e) => {
+                      setRevision(e.target.value);
+                      if (askPrice) {
+                        setAskPrice(false);
+                        setPicked([]);
+                      }
+                    }}
                     maxLength={200}
                     placeholder="Scene 2: the hand is too small"
                     className="min-w-0 flex-1 rounded-lg border border-stone-300 px-3 py-1.5 text-xs outline-none focus:border-black"
@@ -1433,7 +1457,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                     disabled={!revision.trim() || Boolean(cutting) || !cut}
                     className="shrink-0 rounded-full bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
                   >
-                    {cutting ? "Working…" : "Fix it (1 shoot)"}
+                    {cutting ? "Working…" : `Fix it (${shoots(fixPrice(saidParts))})`}
                   </button>
                 </div>
                 {cut && cut.shots.length > 1 && (
@@ -1455,11 +1479,11 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                 <p className="text-xs text-stone-600" aria-live="polite">
                   {cutting ||
                     (saidParts.length && cut && saidParts.length < cut.shots.length
-                      ? `Only scene ${saidParts.map((i) => i + 1).join(" and ")} is filmed again. Everything else stays exactly the same.`
+                      ? `${askPrice ? "This change needs more than one scene. Tap a scene to leave it out, or press Fix it. " : ""}Only scene ${saidParts.map((i) => i + 1).join(" and ")} is filmed again. Everything else stays exactly the same.`
                       : saidParts.length
-                        ? "The whole video is filmed again."
+                        ? `${askPrice ? "This change needs the whole video. Tap a scene to leave it out, or press Fix it. " : ""}The whole video is filmed again.`
                         : "Say which part, like “scene 2” or “at 3 seconds”, or tap it. If you don't, the app finds it. Everything else stays exactly the same.")}
-                  {!cutting && (owner ? " You're the owner, so nothing is charged." : " Each revision is 1 shoot from your account.")}
+                  {!cutting && (owner ? " You're the owner, so nothing is charged." : ` It costs 1 shoot a scene, or ${VIDEO_SHOOTS} for the whole video.`)}
                 </p>
                 {notes.length > 0 && (
                   <details className="text-xs text-stone-600">
@@ -1519,11 +1543,11 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                   disabled={busy || making}
                   className="rounded-full bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
                 >
-                  {making ? "Filming…" : "Make a new version (1 shoot)"}
+                  {making ? "Filming…" : `Make a new version (${shoots(VIDEO_SHOOTS)})`}
                 </button>
               </div>
               <p className="text-xs text-stone-500">
-                {owner ? "You're the owner, so nothing is charged." : "Each new version is 1 shoot from your account."}
+                {owner ? "You're the owner, so nothing is charged." : `Each new version is a whole new video, so it is ${shoots(VIDEO_SHOOTS)} from your account.`}
               </p>
             </div>
             )}
@@ -1597,7 +1621,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       {error && (
         <p className="mt-4 rounded-lg border border-stone-300 bg-stone-100 px-4 py-3 text-sm">
           {error}
-          {/out of shoots/i.test(error) && (
+          {/(?:out of|enough) shoots/i.test(error) && (
             <>
               {" "}
               <a href="/account#buy" className="underline">

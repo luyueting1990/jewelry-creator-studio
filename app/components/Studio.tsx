@@ -8,6 +8,7 @@ import { ChipRow } from "./ChipRow";
 import { ANGLES } from "@/lib/motion";
 import { ShotCard, type Check, type Shot } from "./ShotCard";
 import { VideoStudio } from "./VideoStudio";
+import { VIDEO_SHOOTS } from "@/lib/packs";
 import { createShoot, saveShot } from "@/lib/library";
 import { PiecesEditor, newPiece, pieceReady, type PieceDraft } from "./PiecesEditor";
 
@@ -594,7 +595,7 @@ export function Studio() {
             </>
           ) : (
             <p className="mt-3 text-xs text-stone-500">
-              Made straight from your jewelry photos, with no photo shoot first. 1 shoot per video, and 1 shoot for each revision after that.
+              Made straight from your jewelry photos, with no photo shoot first. A video is {VIDEO_SHOOTS} shoots. Changing one scene after that is 1 shoot.
             </p>
           )}
           {makeMode === "photos" && (

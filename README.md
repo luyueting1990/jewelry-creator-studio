@@ -13,7 +13,7 @@ Small jewelry brands upload their pieces (or paste a product link), pick a model
 - **Instagram sizes:** 4:5 feed, 1:1 square, 9:16 story/reel
 - **Video:** 5-second clip from any shot, music upload or recommendation, MP4 export at 30 fps in 2K or 4K (in the browser)
 - **Accounts:** sign in, every shoot saved to a private library, credit balance and history
-- **Credits:** 3 free shoots, packs of 5 / 15 / 40 through Stripe Checkout, refunds when a generation fails
+- **Credits:** 3 free shoots; a photo shoot is 1, a video is 3, a scene filmed again is 1; packs of 5 / 15 / 40 through Stripe Checkout, refunds when a generation fails
 - **Safety:** consent check for real faces, usage limits, row-level security, AI note on every page
 
 ## Stack

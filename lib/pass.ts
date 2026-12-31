@@ -37,7 +37,20 @@ export function checkShootPass(uid: string, pass: string | null | undefined): bo
   return same(mac, sign(`shoot:${uid}:${at}`));
 }
 
-/** Receipt that the video for this exact frame is paid for: remakes of it are free. */
+/** Receipt for a paid video: its pictures and its first filming are included for 24 hours. A photo shoot's receipt never works here. */
+export function videoPass(uid: string, now = Date.now()): string {
+  return `${now}.${sign(`video:${uid}:${now}`)}`;
+}
+
+export function checkVideoPass(uid: string, pass: string | null | undefined): boolean {
+  if (!pass) return false;
+  const [t, mac] = pass.split(".");
+  const at = Number(t);
+  if (!at || Date.now() - at > DAY || !mac) return false;
+  return same(mac, sign(`video:${uid}:${at}`));
+}
+
+/** Receipt that the video for this exact frame is paid for: its first film is included. */
 export function framePass(uid: string, imageHash: string): string {
   return sign(`frame:${uid}:${imageHash}`);
 }
@@ -48,16 +61,19 @@ export function checkFramePass(uid: string, imageHash: string, pass: string | nu
 
 /**
  * Receipt for one submitted film. "first" films get one free second try when the app's own check finds a problem;
- * "again" films (that second try) don't. Either can be refunded once if the film never comes out.
+ * "again" films (that second try) don't. `back` is how many shoots go back, once, if the film never comes out:
+ * what was paid for it, or 0 when it was on the app.
  */
 export type FilmKind = "first" | "again";
-export function filmTicket(uid: string, filmId: string, kind: FilmKind): string {
-  return `${kind}.${sign(`film:${kind}:${uid}:${filmId}`)}`;
+export function filmTicket(uid: string, filmId: string, kind: FilmKind, back: number): string {
+  return `${kind}.${back}.${sign(`film:${kind}:${back}:${uid}:${filmId}`)}`;
 }
 
-export function checkFilmTicket(uid: string, filmId: string, ticket: string | null | undefined): FilmKind | null {
-  const kind = (["first", "again"] as const).find((k) => ticket?.startsWith(`${k}.`));
-  return kind && same(ticket!, filmTicket(uid, filmId, kind)) ? kind : null;
+export function checkFilmTicket(uid: string, filmId: string, ticket: string | null | undefined): { kind: FilmKind; back: number } | null {
+  const m = /^(first|again)\.(\d)\./.exec(ticket ?? "");
+  if (!m) return null;
+  const [kind, back] = [m[1] as FilmKind, Number(m[2])];
+  return same(ticket!, filmTicket(uid, filmId, kind, back)) ? { kind, back } : null;
 }
 
 /** Given by the check when it saw a serious problem: the next film of that video is on the app, once. */

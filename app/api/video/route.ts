@@ -1,5 +1,6 @@
 import { checkLimitUnlessOwner } from "@/lib/limits";
 import { chargeFilm, currentUserId, refundCredits } from "@/lib/credits";
+import { VIDEO_SHOOTS } from "@/lib/packs";
 import { checkFramePass, filmTicket, framePass, hashImage } from "@/lib/pass";
 import { BriefSchema, hasVideoReference } from "@/lib/brief";
 import { hasFalKey, submitVideo } from "@/lib/fal";
@@ -34,11 +35,11 @@ export async function POST(request: Request) {
   if (!body.success) return Response.json({ error: "Pick a shot to animate first." }, { status: 400 });
   if (!hasFalKey() && !hasGeminiKey()) return Response.json({ id: `demo-${Date.now()}`, demo: true });
 
-  // Every video costs 1 credit, revisions too. Only a frame that was paid in video mode includes its first video.
+  // Every video costs the same, revisions too, because all of it is filmed again. Only a frame that was paid in video mode includes its first video.
   const uid = await currentUserId();
   const imageHash = hashImage(body.data.image);
   const paid = Boolean(uid && checkFramePass(uid, imageHash, body.data.pass));
-  const refused = await chargeFilm(body.data.revision ? "revision" : "film", paid && !body.data.revision ? `frame:${body.data.pass}` : undefined);
+  const refused = await chargeFilm(VIDEO_SHOOTS, body.data.revision ? "revision" : "film", paid && !body.data.revision ? `frame:${body.data.pass}` : undefined);
   if (refused) return refused;
   const pass = uid ? framePass(uid, imageHash) : undefined;
 
@@ -67,9 +68,9 @@ export async function POST(request: Request) {
 
   try {
     const id = hasFalKey() ? await submitVideo(body.data.image, prompt, secs) : `g-${await makeGeminiVideo(body.data.image, prompt)}`;
-    return Response.json({ id, demo: false, pass, concept: plan?.concept, ticket: uid ? filmTicket(uid, id, "again") : undefined });
+    return Response.json({ id, demo: false, pass, concept: plan?.concept, ticket: uid ? filmTicket(uid, id, "again", VIDEO_SHOOTS) : undefined });
   } catch (err) {
-    await refundCredits(1, "video failed");
+    await refundCredits(VIDEO_SHOOTS, "video failed");
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't start the video" }, { status: 502 });
   }
 }

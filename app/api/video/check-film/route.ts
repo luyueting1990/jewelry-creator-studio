@@ -44,7 +44,7 @@ export async function POST(request: Request) {
     ];
     const { problems } = Problems.parse(await generateJson(parts, { model: VIDEO_MODEL, temperature: 0 }));
     // A serious problem is the app's fault, so one more film is on the app (never a second one).
-    const free = problems.some((p) => p.serious) && checkFilmTicket(uid, id, ticket) === "first";
+    const free = problems.some((p) => p.serious) && checkFilmTicket(uid, id, ticket)?.kind === "first";
     return Response.json({ problems, retry: free ? retryPass(uid, id) : undefined });
   } catch (err) {
     // The check is extra care: when it can't run, the user simply sees the film.

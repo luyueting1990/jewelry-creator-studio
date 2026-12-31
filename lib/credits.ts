@@ -51,7 +51,8 @@ export async function chargeCredits(n: number, why: string): Promise<Response | 
   const { error } = await admin.rpc("spend_credits", { uid, n, why });
   if (error) {
     if (error.message.includes("not_enough_credits")) {
-      return Response.json({ error: "You're out of shoots. Buy more to keep going.", needs: "credits" }, { status: 402 });
+      const short = n > 1 ? `You don't have enough shoots: this needs ${n}.` : "You're out of shoots.";
+      return Response.json({ error: `${short} Buy more to keep going.`, needs: "credits" }, { status: 402 });
     }
     return Response.json({ error: `Couldn't check your credits: ${error.message}` }, { status: 500 });
   }
@@ -59,23 +60,23 @@ export async function chargeCredits(n: number, why: string): Promise<Response | 
 }
 
 /**
- * Charges 1 shoot for filming. `included` is the receipt of something already paid for that covers ONE film
+ * Charges `n` shoots for filming. `included` is the receipt of something already paid for that covers ONE film
  * (the first film of a video, or the app's own second try): the first time it is used the film is free, after that
- * every film is charged. The credit is added once per receipt by the database, so it can't be claimed twice.
+ * every film is charged. The credits are added once per receipt by the database, so they can't be claimed twice.
  */
-export async function chargeFilm(why: "film" | "revision", included?: string): Promise<Response | null> {
+export async function chargeFilm(n: number, why: "film" | "revision", included?: string): Promise<Response | null> {
   const user = await currentUser();
   if (user && !isOwnerEmail(user.email) && included) {
     const admin = supabaseAdmin();
-    if (admin) await admin.rpc("add_credits", { uid: user.id, n: 1, why: "film included", session: `included:${included}` });
+    if (admin) await admin.rpc("add_credits", { uid: user.id, n, why: "film included", session: `included:${included}` });
   }
-  return chargeCredits(1, why);
+  return chargeCredits(n, why);
 }
 
-/** Gives the shoot back for a film that was charged but never came out. Works once per film. */
-export async function refundFilm(uid: string, filmId: string): Promise<void> {
+/** Gives back the shoots of a film that was charged but never came out. Works once per film. */
+export async function refundFilm(uid: string, filmId: string, n: number): Promise<void> {
   const admin = supabaseAdmin();
-  if (admin) await admin.rpc("add_credits", { uid, n: 1, why: "film failed", session: `refund:${filmId}` });
+  if (admin) await admin.rpc("add_credits", { uid, n, why: "film failed", session: `refund:${filmId}` });
 }
 
 /** Gives credits back when the paid call failed, so users don't pay for nothing. */

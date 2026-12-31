@@ -177,7 +177,7 @@ export async function POST(request: Request) {
       ? `This Shot uses ${helps.map((h) => `HELP PHOTO "${h.name}"`).join(" and ")}: it must be clearly recognizable. A place from a HELP PHOTO replaces the look's and the ANCHOR's background. If the Shot is only about an object from a HELP PHOTO and names no jewelry and no person, show only what the Shot says and leave the jewelry out.`
       : "",
     stage === "middle"
-      ? "Nobody wears it yet: ears, neck, wrists and fingers are bare. There is only the one object that is changing, in the same place as before."
+      ? `The object that is changing stays where it is in the first moment, whether it is held, lying somewhere or already on the body. It is the only one: there is no second ${change!.to.replace(/^(?:the|a|an|her|his|my|your|our|this)\s+/i, "")} and no other jewelry anywhere else.`
       : !jewelryShown ? "" : "The PIECE jewelry is the hero: copy it from its photos, never redesign it. Keep the same parts and exactly how they sit on the ear, as in the worn product photos (for example a front piece on the lobe with a post through the piercing and a part hanging from behind the lobe stays exactly that way; never turn it into a hook earring or a dangle hanging under the front piece), the same silhouette, every line and opening, colors, metal and proportions and render it crisp with clean, smooth edges and correct real-world size. No other jewelry appears.",
     ...blueprints,
     !jewelryShown || stage === "middle" ? "" : "Never redesign, complete, simplify or 'improve' the jewelry: open shapes stay open, a profile stays a profile.",

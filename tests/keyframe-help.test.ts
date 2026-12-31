@@ -102,7 +102,13 @@ describe("pictures of a transformation", () => {
     expect(mid).toContain("in words");
     expect(mid).not.toContain("hangs from her ear");
     expect(await at(shot, "after")).toContain("hangs from her ear");
-    expect(mid).toContain("ears, neck, wrists and fingers are bare");
+    expect(mid).toContain("there is no second earring");
+    // not only for earrings or for things in a hand: a thing that is already worn may change where it is
+    const ring = await at("A red thread is tied around her finger. The thread turns into the ring on her finger. She waves.", "middle");
+    expect(ring).toContain("there is no second ring");
+    expect(ring).toContain("already on the body");
+    expect(ring).not.toContain("She waves");
+    expect(ring).not.toContain("bare");
     expect(await at(shot, "after")).toContain(b64("PRODUCT"));
     expect(await at(shot, "after")).not.toContain(b64("ROSEPIC"));
   });

@@ -74,11 +74,12 @@ async function call(model: string, parts: Part[], generationConfig: object, text
 /** A stronger model for watching videos closely; falls back to the text model if it isn't available. */
 export const VIDEO_MODEL = process.env.GEMINI_VIDEO_MODEL ?? "gemini-3.8-flash"; // newest Flash: best video reading on the free tier
 
-export async function generateJson(parts: Part[], opts: { model?: string; temperature?: number } = {}): Promise<unknown> {
+export async function generateJson(parts: Part[], opts: { model?: string; temperature?: number; /** Told which model answered. */ answered?: (model: string) => void } = {}): Promise<unknown> {
   const config = { responseMimeType: "application/json", temperature: opts.temperature ?? 0.4 };
   let json: GeminiResponse;
   try {
     json = await call(opts.model ?? TEXT_MODEL, parts, config);
+    opts.answered?.(opts.model ?? TEXT_MODEL);
   } catch (err) {
     // A model that can't take a frame rate still reads the video at its own pace.
     if (parts.some((p) => "video_metadata" in p) && /video_?metadata|fps|frame rate|processing mode/i.test(err instanceof Error ? err.message : "")) {
@@ -88,6 +89,7 @@ export async function generateJson(parts: Part[], opts: { model?: string; temper
     if (!opts.model || opts.model === TEXT_MODEL) throw err;
     console.warn(`generateJson: ${opts.model} failed, using ${TEXT_MODEL}:`, err);
     json = await call(TEXT_MODEL, parts, config);
+    opts.answered?.(TEXT_MODEL);
   }
   const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
   return JSON.parse(text);

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { filmPrompt, filmTimes } from "@/lib/one-run";
 import { addNote } from "@/lib/reel-notes";
-import { Facts, complete, planFromFacts, snap, toPrompt } from "@/lib/reel-reading";
+import { Facts, complete, planFromFacts, settle, snap, toPrompt } from "@/lib/reel-reading";
 import { nobodyIn } from "@/lib/who";
 import { parseReelPrompt } from "@/lib/reel-prompt";
 import { videoFps } from "@/lib/gemini";
@@ -78,7 +78,8 @@ describe("plans", () => {
     { start: 1.5, end: 2.25, nobody: true, item: "black sunglasses" }, { start: 2.25, end: 3.2, sameAs: 3, item: "sunglasses" },
     { start: 3.2, end: 3.8, nobody: true, item: "light blue scarf" },
   ] });
-  const line = (start: number, action: string) => ({ start, end: start + 0.5, action });
+  const ends: Record<number, number> = { 0: 0.65, 1.5: 2.25, 2.25: 3.2, 3.2: 3.8 };
+  const line = (start: number, action: string) => ({ start, end: ends[start] ?? start + 0.5, action });
   it("replaces any item of the Reel that is still named", () => {
     const out = complete([line(1.5, "Hard cut: a hand holds a pair of black sunglasses in a marble hall."), line(2.25, "Hard cut: the hand puts sunglasses on her head."), line(3.2, "Hard cut: POV shot holding the light blue spotted scarf.")], facts, "earring").map((l) => l.action);
     expect(out[0]).toBe("Hard cut: a hand holds the earring in a marble hall.");
@@ -95,6 +96,14 @@ describe("plans", () => {
   it("reads well after \"Hard cut to\"", () => {
     expect(complete([line(1.5, "Hard cut to a POV shot holding sunglasses.")], facts, "earring")[0].action).toBe("Hard cut: nobody is there. A POV shot holding the earring.");
   });
+  it("does not take a moment the hook adds for a shot of the Reel", () => {
+    const [added, copied] = complete([{ ...line(1.5, "Hard cut: she tilts her head and the earring swings."), shot: 0 }, { ...line(4, "Hard cut: a hand holds it."), shot: 3 }], facts, "earring");
+    expect(added.action).toBe("Hard cut: she tilts her head and the earring swings.");
+    expect(nobodyIn(copied.action)).toBe(true);
+  });
+  it("starts without a cut and calls her the model", () => {
+    expect(complete([{ ...line(0, "Hard cut: the brand's model smiles."), shot: 0 }], facts, "ring")[0].action).toBe("The model smiles.");
+  });
   it("leaves the plan alone without a log, and survives a messy one", () => {
     expect(complete([line(0, "x y")], null, "ring")[0].action).toBe("x y");
     expect(planFromFacts(Facts.parse({ shots: [{ start: "0", end: "1", hand: null, person: 3 }] }), "ring").shotForShot).toHaveLength(1);
@@ -107,6 +116,31 @@ describe("plans", () => {
   });
   it("looks closely at short videos and lightly at long ones", () => {
     expect([videoFps(5), videoFps(30), videoFps(600)]).toEqual([12, 8, 2]);
+  });
+});
+
+describe("whose hand it is", () => {
+  const log = (second: object) => settle(Facts.parse({ shots: [
+    { start: 0, end: 1, nobody: true, whose: "own", hand: "her left hand holds the bead" },
+    { start: 1, end: 2, sameAs: 1, ...second },
+  ] }));
+  it("is never the model's when nobody is in the picture, and the same hand stays the same person's", () => {
+    const facts = log({ whose: "own", touch: "the ring is on her finger, the same hand still holds it" });
+    expect(facts.shots.map((f) => f.whose)).toEqual(["films", "films"]);
+    expect(facts.shots[0].hand).toBe("the hand of the person filming holds the bead");
+    const out = complete([{ start: 0, end: 1, action: "Nobody is there. The brand's model's left hand enters from the left edge, holding the ring." }, { start: 1, end: 2, action: "Hard cut, same frame as shot 1: the model is already there. Her left hand touches the ring she wears." }], facts, "ring").map((l) => l.action);
+    expect(out[0]).toBe("Nobody is there. The hand of the person filming enters from the left edge, holding the ring.");
+    expect(out[1]).toContain("The hand of the person filming touches the ring she wears.");
+    expect(nobodyIn(out[0].replace("Nobody is there. ", ""))).toBe(true); // that person is not in the picture
+  });
+  it("stays hers when the Reel shows her own hand, and hers next to the other one", () => {
+    const own = log({ whose: "own", hand: "her own hand lifts her hair" });
+    expect(own.shots[1]).toMatchObject({ whose: "own", hand: "her own hand lifts her hair" });
+    expect(complete([{ start: 1, end: 2, action: "Same frame as shot 1. Her left hand touches the ring." }], own, "ring")[0].action).toContain("Her left hand touches the ring.");
+    const films = log({ whose: "films" });
+    expect(complete([{ start: 1, end: 2, action: "Same frame as shot 1. She rests her hand on her hip. The same hand touches the ring." }], films, "ring")[0].action).toContain("her hand on her hip");
+    const both = "Same frame as shot 1. The hand of the person filming holds the ring, her other arm hangs down.";
+    expect(complete([{ start: 1, end: 2, action: both }], films, "ring")[0].action).toBe(both);
   });
 });
 

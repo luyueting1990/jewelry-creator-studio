@@ -3,7 +3,7 @@ import { nobodyIn } from "./who";
 
 /** Turns the AI's reading of a Reel into the editable prompt, and builds the questions it is asked. */
 
-export const Line = z.object({ start: z.coerce.number().min(0), end: z.coerce.number().positive(), action: z.string().min(2) });
+export const Line = z.object({ start: z.coerce.number().min(0), end: z.coerce.number().positive(), action: z.string().min(2), /** The shot of the Reel this line copies; 0 when it copies none. */ shot: z.coerce.number().int().optional().catch(undefined) });
 export const Plans = z.object({ shotForShot: z.array(Line).min(1), hook: z.array(Line).min(1) });
 export type Plans = z.infer<typeof Plans>;
 
@@ -60,6 +60,12 @@ export const Fact = z.object({
   sameAs: z.coerce.number().int().catch(0),
   camera: words,
   place: words,
+  /** Every arm in the picture and where it comes from: the evidence for "whose". */
+  arms: words,
+  /** Whose hand has the item: the person who films (or anyone else out of the picture), or the person in the picture. */
+  whose: z.enum(["films", "own", "none"]).catch("none"),
+  /** How much of a standing person fits in the frame. */
+  fits: words,
   hand: words,
   item: words,
   person: words,
@@ -79,13 +85,42 @@ Write down the plain facts of every shot, like a film editor's log. Describe onl
 - "sameAs": the number of the earlier shot with the same place and the same camera position, or 0.
 - "camera": how far (macro, close, head to waist, whole body), from where (eye level, from above, from below), and the lens feel (wide-angle, selfie, long lens).
 - "place": where it is, in a few words.
-- "hand": every hand or arm that reaches in from the edge of the frame: whose it is (the person who films, the woman herself), from which edge, and what it does. "" if there is none.
+- "fits": how much of a standing person fits in the frame, or would fit if one stood there: "whole body", "head to waist", "head and shoulders", "face" or "a detail".
+- "arms": go through every arm in the picture one by one. Follow each from the hand back to where it ends: at a shoulder in the picture, or cut off by an edge of the frame. Note its sleeve or bare skin, its jewelry, and what the hand does.
+- "whose": decide from "arms" whose hand holds or touches the item. "films": the arm is cut off by the edge of the frame, or its sleeve or skin is not the person's, or both of the person's own arms are already accounted for, so it is the person who films or someone else out of the picture. "own": the arm really joins the shoulder of the person in the picture. "none": no hand has it. When nobody is in the picture it can only be "films" or "none".
+- "hand": that hand in one sentence: from which edge it comes and what it does. "" if there is none.
 - "item": the one thing the shot is about, in two to four words ("black sunglasses").
 - "person": who is there at the first moment, how much of them is seen, where in the frame, the pose and the expression. Say "already there" when they are. "" if nobody.
 - "touch": where exactly the item is in the frame, and what touches it. When a shot follows one with sameAs, say what became of the item: is it now WORN, where on the body, and does the same hand still hold or touch it in the same spot of the frame?
-- "moves": what really moves, and what the camera does ("dips down and swings back up at the end"). A held pose is a held pose.
+- "moves": what really moves, and what the camera does. Compare the first, middle and last picture of the shot: the camera moves forward only when things in the background grow; when the whole picture slides down and back up, the camera dips. A held pose is a held pose, and a steady camera is steady.
 Then "idea": in one or two sentences, the trick that makes this Reel work: what connects one shot to the next, and what the viewer understands.
-Return JSON {"idea": "...", "shots": [{"start": 0, "end": 1.5, "nobody": true, "sameAs": 0, "camera": "", "place": "", "hand": "", "item": "", "person": "", "touch": "", "moves": ""}]}.`;
+Return JSON {"idea": "...", "shots": [{"start": 0, "end": 1.5, "nobody": true, "sameAs": 0, "camera": "", "place": "", "fits": "", "arms": "", "whose": "films", "hand": "", "item": "", "person": "", "touch": "", "moves": ""}]}.`;
+}
+
+const OTHERS_HAND = /\b(?:person|people|man|woman|someone|somebody|whoever|one)\s+(?:who\s+)?(?:is\s+)?film|\b(?:another|other) (?:person|hand)|off-camera|behind the camera/i;
+
+const HER_HAND = /\b(?:(?:the\s+)?(?:model|wom[ae]n|man|person|girl|boy)['’]s|her|his|their)\s+(?:own\s+)?(?:left\s+|right\s+)?(hand|arm)\b/i;
+/** Her hand is busy with her own pose here, so it really is hers. */
+const HER_POSE = /\b(?:hips?|hair|pockets?|bags?|waist|thighs?|lap|knees?|chin|wav(?:es?|ing))\b/i;
+
+/** The model's own hand, in a text about the hand of the person who films, becomes that person's hand. */
+function notHerHand(text: string): string {
+  if (OTHERS_HAND.test(text)) return text;
+  const parts = text.split(/(?<=[.!?])\s+/);
+  const k = parts.findIndex((x) => HER_HAND.test(x) && !HER_POSE.test(x));
+  return parts.map((x, i) => (i === k ? x.replace(HER_HAND, (all, part: string) => `${/^\p{Lu}/u.test(all) ? "The" : "the"} ${part.toLowerCase()} of the person filming`) : x)).join(" ");
+}
+
+/** Clears up what can't both be true in a log: nobody's picture has her hand in it, and "the same hand" is the same person's. */
+export function settle(facts: Facts): Facts {
+  const shots = [...facts.shots];
+  shots.forEach((f, i) => {
+    const before = f.sameAs > 0 && f.sameAs <= i ? shots[f.sameAs - 1] : undefined;
+    const same = before && before.whose !== "none" && /\bsame (?:left |right )?(?:hand|arm)/i.test(`${f.hand} ${f.touch} ${f.arms}`);
+    const whose = f.nobody && f.whose === "own" ? "films" : same ? before.whose : f.whose;
+    shots[i] = whose === "films" ? { ...f, whose, hand: notHerHand(f.hand), touch: notHerHand(f.touch) } : { ...f, whose };
+  });
+  return { ...facts, shots };
 }
 
 /** Second look: the brand's version, written from the facts and checked against the Reel at the same time. */
@@ -96,14 +131,15 @@ ${measuredFacts(measured)}
 Watch the Reel again. Where the log is wrong, trust the Reel. Then write the brand's version: the same idea ("${facts.idea}"), the same shots, order, timing, cuts, camera and hands, so that someone who knows the Reel recognizes it at once.
 What changes:
 - EVERY item the Reel is about, in every shot, becomes the brand's ${pieces}. Call it "the ${one}" and never describe how it looks. The Reel's own items never appear.
-- ${noModel ? "Nobody is shown. Keep hands only if the Reel has them." : `The person becomes the brand's model${model ? ` (${model})` : ""}. The Reel's own person and clothes never appear.`}
+- Hands stay whose they are in the log. "whose": "films" is the arm of the person who films, a second person who is never seen: write "the hand of the person filming" and never make it the model's own hand, not even after the cut when she is there. "own" is the model's own hand.
+- ${noModel ? "Nobody is shown. Keep hands only if the Reel has them." : `The person becomes the brand's model${model ? ` (${model})` : ""}. Call her or him "the model". The Reel's own person and clothes never appear.`}
 - The ${one} is worn like this: ${worn}. When a hand holds the item in an empty place and the next shot shows the person with it, the hand holds the ${one} in the exact spot of the frame where it is worn after the cut, and after the cut the SAME hand is still there, touching the ${one} she now wears.
-- Jewelry is small: keep the Reel's angle and lens feel, but where the Reel shows a whole body, come closer (head to waist), so the ${one} is clearly seen.
+- Jewelry is small: keep the Reel's angle and lens feel, but where the Reel shows a whole body, come closer (head to waist), so the ${one} is clearly seen. Say how much of the model fits in the frame.
 Write TWO plans, one line per shot, 10 seconds at most:
 - "shotForShot": the Reel's shots in order, at most 6 lines. If the Reel repeats one trick in many places, keep its first rounds.
 - "hook": 3 or 4 lines for selling the ${one}: the Reel's opening trick and its first reveal with their exact timing, then one moment where she moves so the ${one} swings or catches the light, and end on a close-up of the ${one}${noModel ? "" : " on her"}.
-Each line is two to four plain sentences, under 420 characters, complete enough that a stranger who never saw the Reel would film the same picture. In this order: "Hard cut:" when it starts with one, and "same frame as shot N" when the place and the camera stay; how close and from where the camera looks; the place; "Nobody is there." when the picture is empty, or that the model is ALREADY there, with her pose; whose hand comes in from which edge, and exactly what it holds or touches; what the camera or she does.
-${notes.length ? `This user corrected earlier videos like this. Follow the ones that apply here:\n${notes.map((n) => `- ${n}`).join("\n")}\n` : ""}Return JSON {"shotForShot": [{"start": 0, "end": 1.5, "action": "..."}], "hook": [ ...same shape ]}.`;
+Each line is two to four plain sentences, under 420 characters, complete enough that a stranger who never saw the Reel would film the same picture. In this order: "Hard cut:" when it starts with one, and "same frame as shot N" when the place and the camera stay; how close and from where the camera looks; the place; "Nobody is there." when the picture is empty, or that the model is ALREADY there, with her pose; whose hand comes in from which edge, and exactly what it holds or touches; what the camera or she does, only as in the log. "shot" is the number of the Reel's shot that the line copies, or 0 for a moment you add.
+${notes.length ? `This user corrected earlier videos like this. Follow the ones that apply here:\n${notes.map((n) => `- ${n}`).join("\n")}\n` : ""}Return JSON {"shotForShot": [{"start": 0, "end": 1.5, "shot": 1, "action": "..."}], "hook": [ ...same shape ]}.`;
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -125,12 +161,15 @@ function swapItem(text: string, item: string, one: string): string {
  */
 export function complete(lines: Plans["hook"], facts: Facts | null, one: string): Plans["hook"] {
   if (!facts) return lines;
-  const factOf = (l: { start: number }) => facts.shots.findIndex((f) => Math.abs(f.start - l.start) <= 0.25);
+  // The line says which shot it copies; without that, one with the same start and end is the same shot.
+  const factOf = (l: Plans["hook"][number]) => (l.shot !== undefined ? l.shot - 1 : facts.shots.findIndex((f) => Math.abs(f.start - l.start) <= 0.25 && Math.abs(f.end - l.end) <= 0.25));
   const at = lines.map(factOf);
   return lines.map((l, i) => {
     const f = facts.shots[at[i]];
-    if (!f) return l;
-    let action = swapItem(l.action, f.item, one);
+    const said = l.action.replace(/\bthe brand['’]s model\b/gi, (m) => (m[0] === "T" ? "The model" : "the model")).replace(l.start > 0 ? /^$/ : /^hard cut\b(?:\s*[:,.]|\s+to\b)?\s*(\p{L})/iu, (_, c: string) => c.toUpperCase());
+    if (!f) return { ...l, action: said };
+    let action = swapItem(said, f.item, one);
+    if (f.whose === "films") action = notHerHand(action);
     /** Puts a fact in front, after the "Hard cut:" the line may start with. */
     const lead = (fact: string) => {
       const cut = /^hard cut\b(?:\s*[:,.]|\s+to\b)?\s*/i.exec(action);

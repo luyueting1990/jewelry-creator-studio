@@ -7,6 +7,7 @@ const THERE = new RegExp(`\\b(?:she|her|hers|he|him|his|they|them|their|${PERSON
 /** The text without "no person", "she is not there yet" and "another person's hand": none of these puts a person in the picture. */
 function withoutAbsent(text: string): string {
   return text
+    .replace(new RegExp(`\\b(?:hands?|fingers?|arms?)\\s+of\\s+(?:(?:an|the|one|some)\\s*)?(?:other\\s+|another\\s+|off-camera\\s+)?(?:${PERSON})(?:\\s+(?:who\\s+(?:is\\s+)?)?(?:films?|filming|behind the camera))?\\b`, "gi"), " hand ")
     .replace(new RegExp(`\\b(?:(?:an|the|one|some)\\s*)?(?:other\\s+|another\\s+|off-camera\\s+)?(?:${PERSON})(?:'s|’s|s')\\s+(?:\\w+\\s+){0,2}?(?:hands?|fingers?|arms?)\\b`, "gi"), " hand ")
     .replace(new RegExp(`\\b(?:no|nobody|without(?:\\s+(?:a|any|the))?|zero)\\s+(?:other\\s+)?(?:${PERSON}|one|faces?)\\b`, "gi"), " ")
     .replace(new RegExp(`\\b(?:the\\s+)?(?:she|he|${PERSON})\\s+(?:(?:is|are|has|have)\\s+)?(?:not|isn['’]?t|aren['’]?t|hasn['’]?t)\\b[^.,;:]*`, "gi"), " ");

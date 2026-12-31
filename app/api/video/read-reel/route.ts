@@ -1,7 +1,7 @@
 import { checkLimit } from "@/lib/limits";
 import { JewelryTypeSchema, listPieces } from "@/lib/brief";
 import { VIDEO_MODEL, fileToPart, generateJson, hasGeminiKey, videoFps, type Part } from "@/lib/gemini";
-import { Facts, Measured, Plans, complete, factsQuestion, planFromFacts, plansQuestion, snap, toPrompt } from "@/lib/reel-reading";
+import { Facts, Measured, Plans, complete, factsQuestion, planFromFacts, plansQuestion, settle, snap, toPrompt } from "@/lib/reel-reading";
 import { WORN } from "@/lib/worn";
 import { z } from "zod";
 
@@ -58,9 +58,11 @@ export async function POST(request: Request) {
     const ask = { one, pieces, noModel, model, measured, notes };
 
     // First the plain facts of every shot, then the brand's version written from them while looking again.
-    const facts = Facts.parse(await generateJson([...seen, { text: factsQuestion(ask) }], { model: VIDEO_MODEL, temperature: 0 }));
+    const by: string[] = [];
+    const answered = (model: string) => void by.push(model);
+    const facts = settle(Facts.parse(await generateJson([...seen, { text: factsQuestion(ask) }], { model: VIDEO_MODEL, temperature: 0, answered })));
     const worn = [...new Set(types)].map((x) => WORN[x] ?? `the ${x}`).join("; ");
-    const written = await generateJson([...seen, { text: plansQuestion(facts, ask, worn) }], { model: VIDEO_MODEL, temperature: 0.1 })
+    const written = await generateJson([...seen, { text: plansQuestion(facts, ask, worn) }], { model: VIDEO_MODEL, temperature: 0.1, answered })
       .then((json) => Plans.parse(json))
       .catch((err) => {
         console.warn("writing the plan failed, using the log:", err instanceof Error ? err.message : err);
@@ -73,7 +75,8 @@ export async function POST(request: Request) {
       { ...OPTION_LABELS.hook, prompt: finish(written.hook) },
     ].filter((o) => o.prompt);
     if (!options.length) throw new Error("No shots found in the Reel.");
-    return Response.json({ options });
+    // "log" and "by" are for checking a reading; the page doesn't show them.
+    return Response.json({ options, log: facts, by });
   } catch (err) {
     return Response.json({ error: `Couldn't read the Reel: ${err instanceof Error ? err.message : "unknown error"}` }, { status: 502 });
   }

@@ -82,6 +82,8 @@ describe("pictures of a transformation", () => {
     expect(sent.checks).toHaveLength(0);
     const end = await at(rose, "after");
     expect(end).toContain("CHANGE IS FINISHED");
+    expect(mid).toContain("every hand and finger exactly the same");
+    expect(end).toContain("unless the Shot says they let go or leave");
     expect(sent.checks).toHaveLength(1);
   });
   it("never happens when the scene doesn't say so", async () => {

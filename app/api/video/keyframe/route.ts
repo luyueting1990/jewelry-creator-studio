@@ -115,7 +115,7 @@ export async function POST(request: Request) {
   // or removed) is drawn as an edit of that still, so everything else stays identical across the cut.
   const same = files(form, "same")[0];
   if (same && change && stage !== "before") {
-    parts.push({ text: `THE SAME TAKE, earlier: this photo is this shot's first moment, before ${change.from} changes. Edit THIS photo. Keep the camera, framing, place, light, the person, her pose and look, the clothes, and every hand and finger exactly the same, pixel for pixel where possible. Change ONLY ${change.from}:` }, await fileToPart(same));
+    parts.push({ text: `THE SAME TAKE, earlier: this photo is this shot's first moment, before ${change.from} changes. Edit THIS photo. Keep the camera, framing, place, light, the person, her pose and look, ${stage === "after" ? `and the clothes exactly the same, pixel for pixel where possible. Hands stay too, unless the Shot says they let go or leave: then show them the way they end up, or gone. Change ONLY that and ${change.from}:` : `the clothes, and every hand and finger exactly the same, pixel for pixel where possible. Change ONLY ${change.from}:`}` }, await fileToPart(same));
   } else if (same) parts.push({ text: "SAME FRAME: this exact photo is the other side of a hard cut. Keep the camera, framing, background, light, any hand, how it holds the jewelry, and the jewelry itself exactly the same, pixel for pixel where possible. Change ONLY what the Shot says changes (for example: the model is now there, or not there yet):" }, await fileToPart(same));
   // End frame: the same shot a moment later, drawn from its approved start frame.
   const startFrame = startFrameFile;

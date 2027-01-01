@@ -219,12 +219,13 @@ export async function POST(request: Request) {
         ...(await describeHelp(helps.map((h) => h.name), helpParts)),
         fix ? `Change requested: ${fix}.` : "",
       ].filter(Boolean).join(" ");
-      const exact = await closeUpFromWornPhoto(base.inline_data, sceneText, types.data[0], String(form.get("description0") ?? "").trim().slice(0, 900)).catch((e) => {
+      const tell: string[] = [];
+      const exact = await closeUpFromWornPhoto(base.inline_data, sceneText, types.data[0], String(form.get("description0") ?? "").trim().slice(0, 900), tell).catch((e) => {
         console.error("real close-up failed:", e instanceof Error ? e.message : e);
         // Never swap in a drawn earring without saying so: stop, and let the user decide.
         throw new Error(`The app couldn't keep your real ${types.data[0]} in this close-up, so it didn't draw one. Press Redo to try again, or add your own photo for this scene under “Reuse a finished photo”.`);
       });
-      return Response.json({ image: exact, warning, exact: true, pass: charged && uid ? videoPass(uid) : String(form.get("pass") ?? "") });
+      return Response.json({ image: exact, warning: tell.join(" ") || warning, exact: true, pass: charged && uid ? videoPass(uid) : String(form.get("pass") ?? "") });
     }
     let image = await generateImage([...parts, { text: prompt }], "9:16");
     // The half-changed thing and a picture without the jewelry can't match the product photos, so only real ones are checked.

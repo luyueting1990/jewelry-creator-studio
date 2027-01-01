@@ -14,22 +14,25 @@ export const lookQuestion = (type: string, count: number, title: string, options
 "sharp": true when its details are in focus.${options.length > 1 ? `\n"options": the shop sells these options: ${options.map((o) => `"${o}"`).join(", ")}. List every option that includes a ${type} looking like the one in the photo (the same color and version), or [] when you can't tell. An option without a ${type} never fits.` : ""}
 Return JSON {"photos": [{"n": 0, "shows": true, "worn": false, "whole": true, "size": 50, "sharp": true${options.length > 1 ? ', "options": []' : ""}}, ...]} with one entry for each of the ${count} photos.`;
 
+const yes = (other: boolean) => z.preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean()).catch(other);
 const Look = z.object({
-  n: z.number().int(),
-  shows: z.boolean().catch(true),
-  worn: z.boolean().catch(false),
-  whole: z.boolean().catch(true),
-  size: z.number().catch(0),
-  sharp: z.boolean().catch(true),
-  options: z.array(z.string()).catch([]).default([]),
+  n: z.coerce.number().int(),
+  shows: yes(true),
+  worn: yes(false),
+  whole: yes(true),
+  size: z.coerce.number().catch(0),
+  sharp: yes(true),
+  options: z.array(z.string()).catch([]),
 });
 export type PhotoLook = z.infer<typeof Look>;
 
-/** What the reader said, one entry a photo; null when it can't be used. */
+/** What the reader said, one entry a photo; null when it can't be used. An entry without a number is the photo at that place. */
 export function readLooks(answer: unknown, count: number): PhotoLook[] | null {
-  const list = (answer as { photos?: unknown } | null)?.photos ?? answer;
+  const inside = Array.isArray(answer) ? answer : answer && typeof answer === "object" ? Object.values(answer).find(Array.isArray) : null;
+  const list = Array.isArray(inside) && inside.length === 1 && Array.isArray((inside[0] as { photos?: unknown } | null)?.photos) ? (inside[0] as { photos: unknown[] }).photos : inside;
   if (!Array.isArray(list)) return null;
-  const looks = list.flatMap((l) => { const r = Look.safeParse(l); return r.success && r.data.n >= 0 && r.data.n < count ? [r.data] : []; });
+  const numbered = list.every((l) => l && typeof l === "object" && Number.isInteger(Number((l as { n?: unknown }).n ?? NaN)));
+  const looks = list.flatMap((l, i) => { const r = Look.safeParse(numbered ? l : { ...(l as object), n: i }); return r.success && r.data.n >= 0 && r.data.n < count ? [r.data] : []; });
   return new Set(looks.map((l) => l.n)).size >= Math.ceil(count / 2) ? looks : null;
 }
 

@@ -76,8 +76,8 @@ async function call(model: string, parts: Part[], generationConfig: object, text
 /** A stronger model for watching videos closely; falls back to the text model if it isn't available. */
 export const VIDEO_MODEL = process.env.GEMINI_VIDEO_MODEL ?? "gemini-3.8-flash"; // newest Flash: best video reading on the free tier
 
-export async function generateJson(parts: Part[], opts: { model?: string; temperature?: number; /** Told which model answered. */ answered?: (model: string) => void } = {}): Promise<unknown> {
-  const config = { responseMimeType: "application/json", temperature: opts.temperature ?? 0.4 };
+export async function generateJson(parts: Part[], opts: { model?: string; temperature?: number; /** Simple looking, where somebody waits for it: no long thinking first. */ quick?: boolean; /** Only the model asked for, no second one. */ alone?: boolean; /** Told which model answered. */ answered?: (model: string) => void } = {}): Promise<unknown> {
+  const config = { responseMimeType: "application/json", temperature: opts.temperature ?? 0.4, ...(opts.quick ? { thinkingConfig: { thinkingLevel: "low" } } : {}) };
   let json: GeminiResponse;
   try {
     json = await call(opts.model ?? TEXT_MODEL, parts, config);
@@ -88,7 +88,9 @@ export async function generateJson(parts: Part[], opts: { model?: string; temper
       console.warn("generateJson: reading without a frame rate:", err);
       return generateJson(parts.map((p) => ("inline_data" in p ? { inline_data: p.inline_data } : p)), opts);
     }
-    if (!opts.model || opts.model === TEXT_MODEL) throw err;
+    // A model that can't be told how long to think answers in its own time.
+    if (opts.quick && /thinking/i.test(err instanceof Error ? err.message : "")) return generateJson(parts, { ...opts, quick: false });
+    if (opts.alone || !opts.model || opts.model === TEXT_MODEL) throw err;
     console.warn(`generateJson: ${opts.model} failed, using ${TEXT_MODEL}:`, err);
     json = await call(TEXT_MODEL, parts, config);
     opts.answered?.(TEXT_MODEL);
@@ -97,11 +99,33 @@ export async function generateJson(parts: Part[], opts: { model?: string; temper
   return JSON.parse(text);
 }
 
+/**
+ * A question somebody is waiting for, put to two readers at once. The stronger one counts when it is there within `first`
+ * milliseconds; otherwise the quick one's answer is used, and only then the strong one's late answer. `use` turns an
+ * answer into what is needed, or null when it makes no sense, so a strange answer never stands in the way of a good one.
+ */
+export async function askBoth<T>(parts: Part[], use: (answer: unknown) => T | null, first = 16_000, last = 26_000): Promise<{ value: T | null; why: string }> {
+  const started = Date.now(), notes: string[] = [];
+  const read = (model: string) =>
+    generateJson(parts, { model, temperature: 0, quick: true, alone: true })
+      .then((a) => {
+        const v = use(a);
+        notes.push(`${model} ${((Date.now() - started) / 1000).toFixed(1)}s ${v === null ? `unclear: ${(JSON.stringify(a) ?? "").slice(0, 300)}` : "ok"}`);
+        return v;
+      })
+      .catch((e) => { notes.push(`${model} ${((Date.now() - started) / 1000).toFixed(1)}s ${e instanceof Error ? e.message.slice(0, 200) : "failed"}`); return null; });
+  const until = (ms: number) => new Promise<null>((done) => setTimeout(() => done(null), Math.max(0, started + ms - Date.now())).unref?.());
+  const strong = read(VIDEO_MODEL), fast = read(TEXT_MODEL);
+  const value = (await Promise.race([strong, until(first)])) ?? (await Promise.race([fast, until(last)])) ?? (await Promise.race([strong, until(last)]));
+  if (value === null) console.warn("askBoth: no answer:", notes.join(" | "));
+  return { value, why: notes.join(" | ") || "too late" };
+}
+
 /** Writes an exact, reproducible description of one jewelry piece from its photos. */
 export async function describePiece(type: string, photos: Part[]): Promise<string> {
   // A necklace's length is measured on its own by the stronger model; the rest never waits long for it.
   const necklace = type === "necklace";
-  const length = necklace ? Promise.race([generateJson([...photos, { text: LENGTH_QUESTION }], { model: VIDEO_MODEL, temperature: 0 }).then(lengthInWords), new Promise<string>((done) => setTimeout(() => done(""), 25_000).unref?.())]).catch(() => "") : "";
+  const length = necklace ? askBoth([...photos, { text: LENGTH_QUESTION }], (a) => lengthInWords(a) || null, 18_000, 28_000).then((r) => r.value ?? "") : "";
   const json = await call(
     TEXT_MODEL,
     [

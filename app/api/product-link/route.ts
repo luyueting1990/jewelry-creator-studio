@@ -1,8 +1,9 @@
 import sharp from "sharp";
+import { currentUserIsOwner } from "@/lib/credits";
 import { checkLimit } from "@/lib/limits";
 import { JewelryTypeSchema } from "@/lib/brief";
-import { VIDEO_MODEL, generateJson, hasGeminiKey } from "@/lib/gemini";
-import { MAX_PICKS, lookQuestion, pickOptions, pickPhotos, readLooks } from "@/lib/photo-picks";
+import { askBoth, generateJson, hasGeminiKey } from "@/lib/gemini";
+import { MAX_PICKS, lookQuestion, pickOptions, pickPhotos, readLooks, type PhotoLook } from "@/lib/photo-picks";
 import { isSafePublicUrl, readProductPage, type ProductPage } from "@/lib/product-link";
 import { z } from "zod";
 
@@ -11,18 +12,16 @@ export const maxDuration = 60;
 const SIZE_PROMPT = `From this jewelry product listing, find the size of one earring if it is stated.
 Return JSON: {"lengthMm": number or null, "widthMm": number or null}. Convert inches or cm to mm. Use null when not stated.`;
 
-/** Looks at small copies of all photos and says what each shows; null when the reader is busy. */
-async function look(page: ProductPage, type: string) {
-  if (!hasGeminiKey() || page.images.length < 2) return null;
+/** Looks at small copies of all photos and says what each shows; no looks when the readers are busy, and why. */
+async function look(page: ProductPage, type: string): Promise<{ looks: PhotoLook[] | null; why: string }> {
+  if (!hasGeminiKey() || page.images.length < 2) return { looks: null, why: "nothing to choose" };
   const small = await Promise.all(
     page.images.map((i) => sharp(Buffer.from(i.data, "base64")).rotate().resize(512, 512, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 80 }).toBuffer().catch(() => null)),
   );
   const there = small.flatMap((b, n) => (b ? [{ b, n }] : []));
-  const parts = there.flatMap(({ b }, k) => [{ text: `Photo ${k}:` }, { inline_data: { mime_type: "image/jpeg", data: b.toString("base64") } }]);
-  const answer = generateJson([...parts, { text: lookQuestion(type, there.length, page.title, page.variants.map((v) => v.name)) }], { model: VIDEO_MODEL, temperature: 0 });
-  const late = new Promise<null>((done) => setTimeout(() => done(null), 30_000).unref?.());
-  const looks = readLooks(await Promise.race([answer, late]).catch(() => null), there.length);
-  return looks?.map((l) => ({ ...l, n: there[l.n].n })) ?? null;
+  const parts = [...there.flatMap(({ b }, k) => [{ text: `Photo ${k}:` }, { inline_data: { mime_type: "image/jpeg", data: b.toString("base64") } }]), { text: lookQuestion(type, there.length, page.title, page.variants.map((v) => v.name)) }];
+  const { value, why } = await askBoth(parts, (a) => readLooks(a, there.length));
+  return { looks: value?.map((l) => ({ ...l, n: there[l.n].n })) ?? null, why };
 }
 
 /** The photos as data URLs, together small enough to send in one answer. */
@@ -52,7 +51,7 @@ export async function POST(request: Request) {
   try {
     const page = await readProductPage(url);
     const nothing: { lengthMm: number | null; widthMm: number | null } = { lengthMm: null, widthMm: null };
-    const [size, looks] = await Promise.all([
+    const [size, { looks, why }] = await Promise.all([
       hasGeminiKey() && page.text
         ? generateJson([{ text: `${SIZE_PROMPT}\nTitle: ${page.title}\nText: ${page.text}` }])
             .then((raw) => z.object({ lengthMm: z.number().nullable(), widthMm: z.number().nullable() }).parse(raw))
@@ -73,6 +72,7 @@ export async function POST(request: Request) {
       variants: variants.map((v) => ({ name: v.name, photos: v.photos.map(at) })),
       found: page.images.length,
       picked: Boolean(looks),
+      ...((await currentUserIsOwner().catch(() => false)) ? { why, looks } : {}), // for the owner: what the readers said
       ...size,
     });
   } catch (err) {

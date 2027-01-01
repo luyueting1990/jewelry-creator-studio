@@ -52,6 +52,9 @@ function heights(answer: unknown) {
   return { low: num(a?.lowest), body, wide };
 }
 
+/** True when an answer has enough of the body in it to compare with another photo. */
+export const readable = (answer: unknown): boolean => heights(answer) !== null;
+
 /**
  * Where the necklace has to end on the new model (a part of the picture's height), and how much bigger or smaller she is
  * in the picture, so the pendant hangs at the same place on the body and has the same size compared with it. The AI often

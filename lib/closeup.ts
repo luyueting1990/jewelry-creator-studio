@@ -1,8 +1,8 @@
 import sharp, { type Sharp } from "sharp";
 import type { JewelryType } from "./brief";
 import { clothFill, evenBorders, grow, matte, parts, patchFill, threads } from "./blend";
-import { VIDEO_MODEL, dataUrlToPart, generateImage, generateJson } from "./gemini";
-import { LENGTH_QUESTION, lengthFrom, lengthInWords, lengthLine, onThisBody } from "./necklace";
+import { askBoth, dataUrlToPart, generateImage } from "./gemini";
+import { LENGTH_QUESTION, lengthFrom, lengthInWords, lengthLine, onThisBody, readable } from "./necklace";
 
 /**
  * Close-ups that keep the brand's REAL piece (earring, ring, bracelet or necklace).
@@ -590,11 +590,9 @@ export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buff
   return out;
 }
 
-/** Asks the stronger reader a question, for at most 20 seconds; null when it is busy, so a picture never waits for it. */
-async function ask<T>(pngs: Buffer[], question: string): Promise<T | null> {
-  const late = new Promise<null>((done) => setTimeout(() => done(null), 20_000).unref?.());
-  const answer = generateJson([...pngs.map((b) => dataUrlToPart(dataUrl(b, "image/png"))), { text: question }], { model: VIDEO_MODEL, temperature: 0 });
-  return (await Promise.race([answer, late]).catch(() => null)) as T | null;
+/** Asks about a picture; null when no reader gives a usable answer in time, so a picture never waits for it. */
+async function ask<T = unknown>(pngs: Buffer[], question: string, usable: (a: unknown) => boolean = (a) => Boolean(a && typeof a === "object")): Promise<T | null> {
+  return (await askBoth([...pngs.map((b) => dataUrlToPart(dataUrl(b, "image/png"))), { text: question }], (a) => (usable(a) ? (a as T) : null)).catch(() => null))?.value ?? null;
 }
 
 /** The pose and the crop in words. Without them the AI follows the scene's text instead, turns the arm and steps back. */
@@ -604,8 +602,9 @@ const FRAMING_QUESTION = `Describe only how this photo is framed, so that someon
  * Makes a 9:16 close-up from a worn product photo, keeping the piece exact.
  * `scene` describes everything that may change (model look, hair, clothes, place, light).
  * `description` is the brand's own text about the piece: a necklace length it gives wins over what the AI reads.
+ * `tell` collects what the user has to check, when the app couldn't.
  */
-export async function closeUpFromWornPhoto(photo: { mime_type: string; data: string }, scene: string, type: JewelryType = "earring", description = ""): Promise<string> {
+export async function closeUpFromWornPhoto(photo: { mime_type: string; data: string }, scene: string, type: JewelryType = "earring", description = "", tell: string[] = []): Promise<string> {
   const src = await sharp(Buffer.from(photo.data, "base64")).rotate().removeAlpha().png().toBuffer();
   const { width: W = 0, height: H = 0 } = await sharp(src).metadata();
   if (!W || !H) throw new Error("Couldn't read the product photo");
@@ -625,7 +624,7 @@ export async function closeUpFromWornPhoto(photo: { mime_type: string; data: str
   const low = (b.y1 + 1 - region.top) / region.height, wide = pw / region.width;
   const [framing, read] = await Promise.all([
     ask<{ framing?: string }>([crop], FRAMING_QUESTION),
-    type === "necklace" ? ask([crop], LENGTH_QUESTION) : null,
+    type === "necklace" ? ask([crop], LENGTH_QUESTION, readable) : null,
   ]);
   const ends = type === "necklace" ? lengthFrom(description) || lengthLine(lengthInWords(read)).replace(/^Length: /, "") : "";
   const length = type === "necklace" ? `LENGTH OF THE NECKLACE, which is part of the product: its lowest point is ${Math.round(low * 100)}% of the way down the photo, and it must be exactly as far down in the new picture. ${ends ? `On the body, ${ends} ` : ""}The chain is never shorter or longer, and its two sides leave at the same places.` : "";
@@ -660,7 +659,8 @@ One ${type} only, no other jewelry. A real, photorealistic photo with natural sk
   const drawn = await binary(await cut(sharp(found.px, { raw: { width: PW, height: PH, channels: 1 } }), PW, PH, show, "background"));
 
   // 4. The real piece goes exactly over it. A necklace first gets its own length back: where it ends is known from its mark, and the reader finds the same place on both bodies.
-  const place = type === "necklace" && read ? onThisBody(Object.assign({}, Array.isArray(read) ? read[0] : read, { lowest: Math.round(low * 1000) }), await ask([scenePng], LENGTH_QUESTION)) : null;
+  const place = type === "necklace" && read ? onThisBody(Object.assign({}, Array.isArray(read) ? read[0] : read, { lowest: Math.round(low * 1000) }), await ask([scenePng], LENGTH_QUESTION, readable)) : null;
+  if (type === "necklace" && !place) tell.push("the app couldn't measure how long the necklace is on the new model. Compare where it ends with your photo, or press Redo.");
   const body = arm && (await binary(await cut(sharp(arm.px, { raw: { width: PW, height: PH, channels: 1 } }), PW, PH, show, "background")));
   const out = await layOver(crop, realMask, scenePng, drawn, type, OUT_W / region.width, place, body);
   return dataUrl(await sharp(out, { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).jpeg({ quality: 93 }).toBuffer(), "image/jpeg");

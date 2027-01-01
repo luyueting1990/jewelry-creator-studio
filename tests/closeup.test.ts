@@ -6,7 +6,7 @@ vi.setConfig({ testTimeout: 90_000 }); // real picture work on full-size picture
 const ai = vi.hoisted(() => ({ json: async (q: string): Promise<unknown> => { void q; return null; }, paint: async (crop: Buffer): Promise<string> => crop.toString("base64"), prompt: "" }));
 vi.mock("../lib/gemini", async (real) => ({
   ...(await real<typeof import("../lib/gemini")>()),
-  generateJson: async (parts: { text?: string }[]) => ai.json(parts.map((p) => p.text ?? "").join("")),
+  askBoth: async (parts: { text?: string }[], read: (a: unknown) => unknown) => ({ value: read(await ai.json(parts.map((p) => p.text ?? "").join("")).catch(() => null)), why: "" }),
   generateImage: async (parts: ({ text: string } | { inline_data: { data: string } })[]) => {
     ai.prompt = parts.map((p) => ("text" in p ? p.text : "")).join("\n");
     const photo = parts.find((p) => "inline_data" in p) as { inline_data: { data: string } };

@@ -29,6 +29,9 @@ describe("picking the best photos of a shop page", () => {
     expect(readLooks({ photos: [{ n: 0 }] }, 6)).toBeNull();
     expect(readLooks("no", 2)).toBeNull();
     expect(readLooks({ photos: [{ n: 0, shows: true, worn: true, size: 40 }, { n: 1, shows: "?" }, { n: 9 }] }, 2)).toHaveLength(2);
+    expect(readLooks([{ n: "0", shows: "true", worn: "false", size: "55" }, { n: "1", shows: "false" }], 2)?.map((l) => [l.n, l.shows, l.worn, l.size])).toEqual([[0, true, false, 55], [1, false, false, 0]]);
+    expect(readLooks({ result: [{ shows: true }, { shows: false }] }, 2)?.map((l) => l.n)).toEqual([0, 1]); // no numbers: in order
+    expect(readLooks([{ photos: [{ n: 0 }, { n: 1 }] }], 2)).toHaveLength(2);
     expect(lookQuestion("bracelet", 9, "Rose", [])).not.toContain("options");
     expect(lookQuestion("bracelet", 9, "Rose", ["Gold", "Silver"])).toContain("options");
   });

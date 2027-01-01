@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lengthFrom, lengthInWords, lengthLine } from "../lib/necklace";
+import { lengthFrom, lengthInWords, lengthLine, onThisBody } from "../lib/necklace";
 
 const body = { collarbones: 70, armpits: 350, bust: 490, waist: 850 };
 
@@ -34,5 +34,24 @@ describe("how long a necklace is", () => {
     expect(lengthFrom(`${lengthLine("below the bust, lying on the dress")} A gold snake chain.`)).toBe("its lowest point hangs below the bust, lying on the dress.");
     expect(lengthFrom("Length: 45.5 cm, ends at the collarbones. Gold.")).toBe("45.5 cm, ends at the collarbones.");
     expect(lengthFrom("A gold chain.")).toBe("");
+  });
+});
+
+describe("the same length on another body", () => {
+  const photo = { lowest: 636, collarbones: 65, armpits: 350, bust: 490, waist: 830, trunk: [45, 960] };
+  it("stays where it is when the picture is framed like the photo", () => {
+    const p = onThisBody(photo, { ...photo, lowest: 400 });
+    expect(p?.low).toBeCloseTo(0.636, 2);
+    expect(p?.scale).toBeCloseTo(1, 2);
+  });
+  it("moves down the body when the AI stepped back to show a face", () => {
+    const p = onThisBody(photo, { lowest: 637, collarbones: 300, armpits: 610, bust: 690, waist: 840, trunk: [100, 915] });
+    expect(p?.low).toBeGreaterThan(0.72); // below the bust again, not on it
+    expect(p?.low).toBeLessThan(0.79);
+    expect(p?.scale).toBeCloseTo(0.89, 1);
+  });
+  it("says nothing when the two can't be compared", () => {
+    for (const now of [null, {}, { collarbones: 300 }, { collarbones: 600, armpits: 300 }]) expect(onThisBody(photo, now)).toBeNull();
+    expect(onThisBody({ ...photo, lowest: null }, photo)).toBeNull();
   });
 });

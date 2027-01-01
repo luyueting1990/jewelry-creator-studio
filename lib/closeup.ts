@@ -1,8 +1,8 @@
 import sharp, { type Sharp } from "sharp";
 import type { JewelryType } from "./brief";
-import { evenBorders, grow, matte, parts, patchFill, threads } from "./blend";
+import { clothFill, evenBorders, grow, matte, parts, patchFill, threads } from "./blend";
 import { VIDEO_MODEL, dataUrlToPart, generateImage, generateJson } from "./gemini";
-import { LENGTH_QUESTION, lengthFrom, lengthInWords, lengthLine } from "./necklace";
+import { LENGTH_QUESTION, lengthFrom, lengthInWords, lengthLine, onThisBody } from "./necklace";
 
 /**
  * Close-ups that keep the brand's REAL piece (earring, ring, bracelet or necklace).
@@ -106,7 +106,7 @@ async function cut(image: Sharp, W: number, H: number, r: { left: number; top: n
 }
 
 /** Marks every part of the piece (a front-and-back earring is two parts) as a 0/255 picture; null when there is none. */
-async function mark(image: Buffer, type: JewelryType, w: number, h: number): Promise<{ px: Buffer; box: Box } | null> {
+async function mark(image: Buffer, type: JewelryType | "arm", w: number, h: number): Promise<{ px: Buffer; box: Box } | null> {
   const out = await falRun(SEGMENT_MODEL, { image_url: dataUrl(image, "image/png"), prompt: type, apply_mask: false, return_multiple_masks: true, max_masks: 6, include_scores: true, sync_mode: true });
   const scores = Array.isArray(out.scores) ? (out.scores as number[]) : [];
   const found: { px: Buffer; box: Box; size: number }[] = [];
@@ -250,19 +250,23 @@ function moved(f: Fit, x: number, y: number): { x: number; y: number } {
   return { x: f.tx + (x - f.cx) * c - (y - f.cy) * s, y: f.ty + (x - f.cx) * s + (y - f.cy) * c };
 }
 
-/** Applies a fit to a picture of OUT_W × OUT_H, returning raw pixels of the same size (empty parts are black). */
-async function moveBy(image: Buffer, channels: 1 | 3, f: Fit): Promise<Buffer> {
+/** Applies a fit to a picture of OUT_W × OUT_H, returning raw pixels of the same size (empty parts are black). `only`: the pixels that are needed. */
+async function moveBy(image: Buffer, channels: 1 | 3, f: Fit, only?: Uint8Array): Promise<Buffer> {
   const w = Math.max(8, Math.round(OUT_W * f.scale)), h = Math.max(8, Math.round(OUT_H * f.scale));
   const { data, info } = await sharp(image, { raw: { width: OUT_W, height: OUT_H, channels } }).resize(w, h, { fit: "fill" }).toColourspace(channels === 1 ? "b-w" : "srgb").raw().toBuffer({ resolveWithObject: true });
   const out = Buffer.alloc(N * channels), cos = Math.cos(f.turn), sin = Math.sin(f.turn), q = info.channels;
   const sx = w / OUT_W, sy = h / OUT_H;
   // Turning mixes neighbouring pixels a little; four by four keeps it sharp. Without a turn, whole pixels stay as they are.
   const cubic = (t: number) => { const a = Math.abs(t); return a < 1 ? 1.5 * a ** 3 - 2.5 * a * a + 1 : a < 2 ? -0.5 * a ** 3 + 2.5 * a * a - 4 * a + 2 : 0; };
+  // A mask is mostly empty: only the part with something in it is worth the work.
+  let x0 = 0, x1 = w, y0 = 0, y1 = h;
+  if (channels === 1) { x0 = w; x1 = 0; y0 = h; y1 = 0; for (let i = 0; i < w * h; i++) if (data[i * q]) { const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
   for (let y = 0; y < OUT_H; y++) for (let x = 0; x < OUT_W; x++) {
+    if (only && !only[y * OUT_W + x]) continue;
     const dx = x - f.tx, dy = y - f.ty;
     let X = f.cx * sx + dx * cos + dy * sin, Y = f.cy * sy - dx * sin + dy * cos;
     if (!f.turn) { X = Math.round(X); Y = Math.round(Y); }
-    if (X < 1 || Y < 1 || X >= w - 2 || Y >= h - 2) continue;
+    if (X < 1 || Y < 1 || X >= w - 2 || Y >= h - 2 || X < x0 - 2 || X > x1 + 2 || Y < y0 - 2 || Y > y1 + 2) continue;
     const X0 = Math.floor(X), Y0 = Math.floor(Y);
     for (let c = 0; c < channels; c++) {
       let t = 0;
@@ -317,39 +321,172 @@ function tuckBehindEar(color: Buffer, alpha: Buffer, mask: Buffer, drawn: Buffer
 }
 
 /**
- * An open cuff or a wrap ring shows two ends, and how far they stand apart depends on the wrist. Each end moves a few
- * pixels to where the new picture has it, so it still runs to the edge of the new wrist. The ends themselves stay as they are.
+ * An open cuff or a wrap ring shows two ends, and how they stand depends on the wrist. Each end moves a few pixels and
+ * turns a little, as it would on that wrist, so it still runs to the edge of it. The ends themselves are never bent.
  */
-function seatEnds(color: Buffer, alpha: Buffer, mask: Buffer, drawn: Buffer, size: number) {
+async function seatEnds(color: Buffer, alpha: Buffer, mask: Buffer, drawn: Buffer, scene: Buffer, body: Buffer | null, size: number) {
   const big = (m: Buffer) => { const all = parts(m, OUT_W, OUT_H), n = all.reduce((t, p) => t + p.px.length, 0); return all.filter((p) => p.px.length > n * 0.06); };
   const mine = big(mask), theirs = big(drawn);
   if (mine.length < 2 || mine.length !== theirs.length) return;
+  type At = { x: number; y: number };
+  const at = (i: number): At => ({ x: i % OUT_W, y: (i / OUT_W) | 0 });
   const middle = (px: number[]) => { let x = 0, y = 0; for (const i of px) { x += i % OUT_W; y += (i / OUT_W) | 0; } return { x: x / px.length, y: y / px.length }; };
-  const far = Math.round(size * 0.12), free = new Set(theirs), from = { color: Buffer.from(color), alpha: Buffer.from(alpha) };
-  const shifts: { near: Uint8Array; dx: number; dy: number }[] = [];
+  const furthest = (px: number[], o: At) => { let d = -1, r = o; for (const i of px) { const q = at(i), e = Math.hypot(q.x - o.x, q.y - o.y); if (e > d) { d = e; r = q; } } return r; };
+  // Of its two tips, the one that runs behind the wrist is where skin and background meet. That one has to fit; the free one may lie a bit further.
+  const contrast = (o: At) => {
+    const t: number[] = [], r = Math.round(size * 0.07);
+    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) { const X = o.x + x, Y = o.y + y, i = Y * OUT_W + X; if (X >= 0 && Y >= 0 && X < OUT_W && Y < OUT_H && x * x + y * y <= r * r && drawn[i] < 128) t.push(scene[i * 3] * 0.3 + scene[i * 3 + 1] * 0.59 + scene[i * 3 + 2] * 0.11 + (scene[i * 3] - scene[i * 3 + 2]) * 1.5); }
+    t.sort((a, b) => a - b);
+    return t.length ? t[(t.length * 0.9) | 0] - t[(t.length * 0.1) | 0] : 0;
+  };
+  const free = new Set(theirs), moves: { near: Uint8Array; fit: Fit }[] = [];
   for (const p of mine) {
     const a = middle(p.px), t = [...free].map((q) => ({ q, c: middle(q.px) })).sort((m, n) => Math.hypot(m.c.x - a.x, m.c.y - a.y) - Math.hypot(n.c.x - a.x, n.c.y - a.y))[0];
     if (Math.hypot(t.c.x - a.x, t.c.y - a.y) > size * 0.2) return; // not the same two ends
     free.delete(t.q);
     const there = new Uint8Array(N), near = new Uint8Array(N);
-    for (const i of t.q.px) there[i] = 1;
+    for (const i of t.q.px) there[i] = 255;
     for (const i of p.px) near[i] = 255;
-    const some = p.px.filter((_, k) => k % Math.max(1, Math.floor(p.px.length / 1500)) === 0);
-    const hits = (dx: number, dy: number) => { let n = 0; for (const i of some) { const x = (i % OUT_W) + dx, y = ((i / OUT_W) | 0) + dy; if (x >= 0 && y >= 0 && x < OUT_W && y < OUT_H && there[y * OUT_W + x]) n++; } return n / some.length - Math.hypot(dx, dy) / size / 8; };
-    let best = { dx: 0, dy: 0, v: hits(0, 0) };
-    for (const step of [4, 1]) {
-      const at = { ...best }, reach = step === 4 ? far : 4;
-      for (let y = -reach; y <= reach; y += step) for (let x = -reach; x <= reach; x += step) { const dx = at.dx + x, dy = at.dy + y, v = hits(dx, dy); if (v > best.v) best = { dx, dy, v }; }
+    const wide = grow(there, OUT_W, OUT_H, Math.max(2, Math.round(size * 0.012)));
+    const tips = furthest(p.px, a), tip2 = furthest(p.px, tips), theirTip = furthest(t.q.px, t.c), theirTip2 = furthest(t.q.px, theirTip);
+    const gap = (u: At, v: At) => Math.hypot(u.x - v.x, u.y - v.y);
+    const pairs: [At, At][] = gap(tips, theirTip) + gap(tip2, theirTip2) <= gap(tips, theirTip2) + gap(tip2, theirTip) ? [[tips, theirTip], [tip2, theirTip2]] : [[tips, theirTip2], [tip2, theirTip]];
+    const edge = pairs.map(([, v]) => contrast(v)), heavy = edge.map((v) => (v > 20 && v === Math.max(...edge) && v > 1.3 * Math.min(...edge) ? 12 : 0.3));
+    const some = p.px.filter((_, k) => k % Math.max(1, Math.floor(p.px.length / 900)) === 0).map(at);
+    const go = (q: At, dx: number, dy: number, r: number) => { const c = Math.cos(r), s = Math.sin(r); return { x: a.x + dx + (q.x - a.x) * c - (q.y - a.y) * s, y: a.y + dy + (q.x - a.x) * s + (q.y - a.y) * c }; };
+    const score = (dx: number, dy: number, r: number) => {
+      let n = 0;
+      for (const q of some) { const w = go(q, dx, dy, r), x = Math.round(w.x), y = Math.round(w.y); if (x >= 0 && y >= 0 && x < OUT_W && y < OUT_H && wide[y * OUT_W + x] > 127) n++; }
+      const off = pairs.reduce((m, [u, v], k) => m + heavy[k] * gap(go(u, dx, dy, r), v), 0);
+      return n / some.length - off / size - Math.abs(r) * 0.3;
+    };
+    let best = { dx: 0, dy: 0, r: 0, v: score(0, 0, 0) };
+    const reach = size * 0.15, most = (14 * Math.PI) / 180;
+    for (const [d, q] of [[reach / 3, most / 3], [reach / 8, most / 8], [2, 0.01], [1, 0.005]]) for (let moving = true, n = 0; moving && n < 20; n++) {
+      moving = false;
+      const c = best;
+      for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const r of [-1, 0, 1]) {
+        const m = { dx: c.dx + x * d, dy: c.dy + y * d, r: c.r + r * q };
+        if (Math.hypot(m.dx, m.dy) > reach || Math.abs(m.r) > most) continue;
+        const v = score(m.dx, m.dy, m.r);
+        if (v > best.v + 1e-5) { best = { ...m, v }; moving = true; }
+      }
     }
-    shifts.push({ near: grow(near, OUT_W, OUT_H, 3), dx: best.dx, dy: best.dy });
+    // And it ends at the wrist, not in the air beside it: the last few pixels go to the nearest skin.
+    const k = heavy.indexOf(12);
+    if (k >= 0 && body) {
+      const tip = go(pairs[k][0], best.dx, best.dy, best.r), on = (x: number, y: number) => x >= 0 && y >= 0 && x < OUT_W && y < OUT_H && body[Math.round(y) * OUT_W + Math.round(x)] > 127;
+      search: for (let d = 0; d <= size * 0.12; d++) for (let a = 0; a < 32; a++) {
+        const x = Math.cos((a * Math.PI) / 16), y = Math.sin((a * Math.PI) / 16);
+        if (!on(tip.x + x * d, tip.y + y * d)) continue;
+        if (d > 1) best = { ...best, dx: best.dx + x * (d + 3), dy: best.dy + y * (d + 3) };
+        break search;
+      }
+    }
+    moves.push({ near: grow(near, OUT_W, OUT_H, 3), fit: { scale: 1, turn: Math.abs(best.r) < 0.004 ? 0 : best.r, cx: a.x, cy: a.y, tx: a.x + best.dx, ty: a.y + best.dy, score: 1 } });
   }
-  for (const { near } of shifts) for (let i = 0; i < N; i++) if (near[i] > 127) alpha[i] = 0;
-  for (const { near, dx, dy } of shifts) for (let i = 0; i < N; i++) {
-    const x = (i % OUT_W) + dx, y = ((i / OUT_W) | 0) + dy, to = y * OUT_W + x;
-    if (near[i] < 128 || !from.alpha[i] || x < 0 || y < 0 || x >= OUT_W || y >= OUT_H || alpha[to] > from.alpha[i]) continue;
-    alpha[to] = from.alpha[i];
-    for (let c = 0; c < 3; c++) color[to * 3 + c] = from.color[i * 3 + c];
+  const made = await Promise.all(moves.map(async ({ near, fit }) => { const a = await moveBy(Buffer.from(alpha.map((v, i) => (near[i] > 127 ? v : 0))), 1, fit); return { a, c: await moveBy(Buffer.from(color), 3, fit, a) }; }));
+  for (const { near } of moves) for (let i = 0; i < N; i++) if (near[i] > 127) alpha[i] = 0;
+  for (const m of made) for (let i = 0; i < N; i++) if (m.a[i] > alpha[i]) { alpha[i] = m.a[i]; for (let c = 0; c < 3; c++) color[i * 3 + c] = m.c[i * 3 + c]; }
+}
+
+/** The two sides of a chain above a pendant: for each row, from the pendant up, where the chain's middle is. */
+function chainSides(mask: Buffer, size: number): { pendant: Uint8Array; low: number; x: number; sides: Map<number, number>[] } | null {
+  const k = Math.max(5, Math.round(size * 0.012)), all = mask.reduce((t, v) => t + (v > 127 ? 1 : 0), 0);
+  const body = parts(grow(grow(mask, OUT_W, OUT_H, -k), OUT_W, OUT_H, k + 1), OUT_W, OUT_H)[0];
+  if (!body || body.px.length < all * 0.25) return null; // no pendant: a collar, a strand of beads or a plain chain
+  const pendant = new Uint8Array(N);
+  let top = OUT_H, low = 0, x = 0;
+  for (const i of body.px) { pendant[i] = 255; const y = (i / OUT_W) | 0; top = Math.min(top, y); low = Math.max(low, y); x += i % OUT_W; }
+  x /= body.px.length;
+  const runs = (y: number) => { const r: number[][] = []; for (let X = 0, on = -1; X <= OUT_W; X++) { const v = X < OUT_W && mask[y * OUT_W + X] > 127 && pendant[y * OUT_W + X] < 128; if (v && on < 0) on = X; if (!v && on >= 0) { r.push([on, X - 1]); on = -1; } } return r; };
+  // The first row above the pendant in which the two sides are apart and thin, and stay that way.
+  const two = (y: number) => { const r = runs(y); return r.length === 2 && r.every(([a, b]) => b - a < k * 2) && r[1][0] - r[0][1] > 4 ? r : null; };
+  let y0 = -1, from: number[][] = [];
+  for (let y = Math.min(OUT_H - 1, top + k * 2), row = 0; y > Math.max(1, top - size * 0.25); y--) {
+    row = two(y) ? row + 1 : 0;
+    if (row === 16) { y0 = y + 15; from = two(y0) as number[][]; break; }
   }
+  if (y0 < 0) return null;
+  const sides = from.map(([a, b]) => {
+    const line = new Map<number, number>([[y0, (a + b) / 2]]);
+    let at = (a + b) / 2, lost = 0, slope = 0;
+    for (let y = y0 - 1; y >= 0 && lost < 14; y--) {
+      const r = runs(y).filter(([c, d]) => d - c < k * 3).map(([c, d]) => (c + d) / 2).filter((m) => Math.abs(m - at - slope) < 5 + lost).sort((m, n) => Math.abs(m - at - slope) - Math.abs(n - at - slope))[0];
+      if (r === undefined) { lost++; at += slope; continue; }
+      lost = 0;
+      slope = slope * 0.9 + (r - at) * 0.1;
+      at = r;
+      line.set(y, r);
+    }
+    return line;
+  });
+  return sides.every((l) => l.size > 12) ? { pendant, low, x, sides } : null;
+}
+
+/**
+ * Hangs a necklace on the new body: the pendant as it is, at `low` and in the size that fits her, and the real chain from
+ * there to where the new picture's chain comes out from under the hair or from behind the neck. A chain hangs straight
+ * between those two points, so it may run a little steeper than in the photo; it never lies over her hair or face.
+ */
+async function hang(photo: Buffer, color: Uint8Array, alpha: Uint8Array, mask: Buffer, drawn: Buffer, fit: Fit, size: number, place: { low: number; scale: number } | null): Promise<{ real: Buffer; keep: Buffer; old: Uint8Array } | null> {
+  const mine = chainSides(mask, size), theirs = chainSides(drawn, size);
+  if (!mine || !theirs) return null;
+  const scale = place ? Math.max(fit.scale * 0.6, Math.min(fit.scale * 1.25, place.scale)) : fit.scale;
+  const to: Fit = { ...fit, scale, turn: 0, cx: mine.x, cy: mine.low, tx: theirs.x, ty: place ? place.low * OUT_H : theirs.low };
+  const [real, keep, whole, own] = [await moveBy(Buffer.from(color), 3, to), await moveBy(Buffer.from(alpha), 1, to), await moveBy(Buffer.from(photo), 3, to), await moveBy(Buffer.from(mine.pendant), 1, to)];
+  const body = grow(own, OUT_W, OUT_H, 2), g = (y: number) => (y - to.cy) * scale + to.ty, h = (Y: number) => (Y - to.ty) / scale + to.cy;
+  const start = Math.round(g(Math.max(...mine.sides.map((l) => Math.max(...l.keys())))));
+  for (let i = 0; i < N; i++) if (((i / OUT_W) | 0) <= start && body[i] < 128) keep[i] = 0;
+  const px = (x: number, y: number, c: number) => whole[(Math.max(0, Math.min(OUT_H - 1, Math.round(y))) * OUT_W + Math.max(0, Math.min(OUT_W - 1, Math.round(x)))) * 3 + c];
+
+  // What the chain looks like: in each row its purest pixel, and how wide it is where it stands out clearly.
+  const rows: { side: number; y: number; x: number; f: number[]; far: number; up: boolean }[] = [], widths: number[] = [];
+  mine.sides.forEach((line, side) => {
+    for (let y = start; y >= 2; y--) {
+      const k = Math.round(h(y)), m = line.get(k) ?? line.get(k - 1) ?? line.get(k + 1);
+      if (m === undefined) { if (rows.length && y < start - 20) break; continue; }
+      const x = (m - to.cx) * scale + to.tx, b = [0, 1, 2].map((c) => (px(x - 8, y, c) + px(x - 7, y, c) + px(x + 7, y, c) + px(x + 8, y, c)) / 4);
+      let far = -1, best = 0;
+      for (let d = -2; d <= 2; d++) { const e = Math.hypot(...b.map((v, c) => px(x + d, y, c) - v)) - Math.abs(d) * 4; if (e > far) { far = e; best = d; } }
+      const peak = [0, 1, 2].map((c) => px(x + best, y, c)), f = peak.map((v, c) => (v * 2 + px(x + best - 1, y, c) + px(x + best + 1, y, c)) / 4);
+      const len = peak.reduce((t, v, c) => t + (v - b[c]) ** 2, 0) || 1;
+      if (far > 70) { let w = 0; for (let d = -5; d <= 5; d++) w += Math.max(0, Math.min(1, peak.reduce((t, v, c) => t + (px(x + d, y, c) - b[c]) * (v - b[c]), 0) / len)); widths.push(w); }
+      rows.push({ side, y, x, f, far, up: peak[0] + peak[1] + peak[2] > b[0] + b[1] + b[2] });
+    }
+  });
+  const median = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1];
+  // Only rows in which the chain is the bright thing: next to skin, the darkest pixel can be a shadow.
+  const lum = (v: number[]) => v[0] * 0.3 + v[1] * 0.59 + v[2] * 0.11;
+  const shiny = rows.filter((r) => r.far > 70 && r.up), typical = shiny.length ? median(shiny.map((r) => lum(r.f))) : 0;
+  const clear = shiny.filter((r) => lum(r.f) > typical * 0.72);
+  const good = clear.length > 20 ? clear : rows;
+  if (good.length < 10) return null;
+  const tone = [0, 1, 2].map((c) => median(good.map((r) => r.f[c]))), width = Math.max(1.6, Math.min(8, widths.length > 10 ? median(widths) : 2.5));
+  for (const side of [0, 1]) {
+    const own = rows.filter((r) => r.side === side), seen = clear.filter((r) => r.side === side), texture = seen.length > 30 ? seen : good, line = theirs.sides[side];
+    const end = Math.min(...line.keys()), endX = line.get(end) as number;
+    if (own.length < 10 || end >= start - 4) return null;
+    const x0 = own[0].x, last = own[own.length - 1], lean = (own[Math.max(0, own.length - 60)].x - last.x) / Math.max(1, own[Math.max(0, own.length - 60)].y - last.y);
+    const xOf = (y: number) => { const r = own[Math.min(own.length - 1, Math.max(0, start - y))]; return r && r.y - y < 3 ? r.x : last.x - lean * (last.y - y); };
+    const smooth = (y: number) => { let t = 0; for (let d = -6; d <= 6; d++) t += xOf(Math.min(start, y + d)); return t / 13; };
+    const shift = endX - smooth(end), path = (y: number) => smooth(y) + shift * ((start - y) / (start - end)) + (y > start - 8 ? (x0 - smooth(start)) * ((y - start + 8) / 8) : 0);
+    for (let y = end; y <= start; y++) {
+      // Its real links, from where they are clearly seen: over skin, gold and skin are too much alike to tell apart.
+      const n = texture.length, turn = (start - y) % (2 * n), k = turn < n ? turn : 2 * n - 1 - turn, near = texture.slice(Math.max(0, k - 30), k + 31), r = texture[k];
+      const light = [0, 1, 2].map((c) => Math.max(0.4, Math.min(2.5, tone[c] / (median(near.map((q) => q.f[c])) || 1))));
+      const x = path(y), slope = path(Math.min(start, y + 3)) - path(Math.max(end, y - 3)), flat = 1 / Math.hypot(1, slope / 6);
+      for (let X = Math.floor(x - 8); X <= x + 8; X++) {
+        const a = Math.max(0, Math.min(1, width / 2 + 0.5 - Math.abs(X - x) * flat)) * Math.min(1, (y - end + 1) / 8), i = y * OUT_W + X;
+        if (X < 0 || X >= OUT_W || body[i] > 127 || a * 255 <= keep[i]) continue;
+        keep[i] = Math.round(a * 255);
+        // Rounder than flat: at its sides a chain is a little darker, and deeper in its own color.
+        const side = 1 + 0.55 * Math.min(1, (Math.abs(X - x) * flat) / (width / 2)) ** 2;
+        for (let c = 0; c < 3; c++) real[i * 3 + c] = Math.round(255 * Math.min(1, Math.max(0, (r.f[c] * light[c]) / 255)) ** side);
+      }
+    }
+  }
+  return { real, keep, old: theirs.pendant };
 }
 
 /**
@@ -374,7 +511,7 @@ function inThisLight(color: Buffer, alpha: Buffer, scene: Buffer, drawn: Buffer)
  * Lays the real piece from the photo over the one the AI drew, and covers what sticks out of it.
  * Everything is OUT_W × OUT_H (`blown`: how many times the photo was enlarged for that); returns raw RGB pixels. Throws when the two are not the same piece in the same pose.
  */
-export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buffer, drawn: Buffer, type: JewelryType, blown = 1): Promise<Buffer> {
+export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buffer, drawn: Buffer, type: JewelryType, blown = 1, place: { low: number; scale: number } | null = null, body: Buffer | null = null): Promise<Buffer> {
   const realBox = bbox(realMask, OUT_W, OUT_H, 0.0001), drawnBox = bbox(drawn, OUT_W, OUT_H, 0.0001);
   if (!realBox || !drawnBox) throw new Error(`Couldn't find the ${type}`);
   const photoRaw = await sharp(photoPng).removeAlpha().raw().toBuffer(), scene = await sharp(scenePng).removeAlpha().raw().toBuffer();
@@ -402,15 +539,25 @@ export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buff
 
   // The real piece without the skin that came along at its edge, moved to its place.
   const { alpha, color } = matte(photoRaw, threads(photoRaw, realMask, OUT_W, OUT_H), OUT_W, OUT_H, type !== "earring", blown);
-  const real = await moveBy(Buffer.from(color), 3, fit);
-  const keep = await moveBy(Buffer.from(alpha), 1, fit);
+  const hung = type === "necklace" ? await hang(photoRaw, color, alpha, realMask, drawn, fit, size, place) : null;
+  // A plain chain or a collar can't be hung lower: it has to be the same loop on the same place of the body already.
+  if (!hung && place && (Math.abs(place.low * OUT_H - (drawnBox.y1 + 1)) > OUT_H * 0.05 || Math.abs(fit.scale / place.scale - 1) > 0.25)) throw new Error("The new picture shows the necklace at another length");
+  const keep = hung?.keep ?? (await moveBy(Buffer.from(alpha), 1, fit));
+  const real = hung?.real ?? (await moveBy(Buffer.from(color), 3, fit, grow(keep.map((v) => (v ? 255 : 0)), OUT_W, OUT_H, 3)));
+  if (type === "necklace" && !hung) for (const left of [true, false]) {
+    // Without a pendant: what the new hair or neck hides of the AI's necklace, it hides of the real one too.
+    const half = (i: number) => (i % OUT_W < (drawnBox.x0 + drawnBox.x1) / 2) === left;
+    let top = OUT_H;
+    for (let i = 0; i < N; i++) if (drawn[i] > 127 && half(i)) { top = (i / OUT_W) | 0; break; }
+    for (let i = 0; i < top * OUT_W; i++) if (keep[i] && half(i)) keep[i] = 0;
+  }
   const round = type === "ring" || type === "bracelet";
   if (type === "earring") tuckBehindEar(real, keep, mask, drawn, size);
-  if (round) seatEnds(real, keep, mask, drawn, size);
+  if (round) await seatEnds(real, keep, mask, drawn, scene, body, size);
   inThisLight(real, keep, scene, drawn);
 
   // The AI's version goes away: hair continues as hair and skin as skin.
-  const gone = grow(threads(scene, drawn, OUT_W, OUT_H), OUT_W, OUT_H, round ? 9 : 4);
+  const gone = grow(threads(scene, drawn, OUT_W, OUT_H), OUT_W, OUT_H, round || hung ? 9 : 4);
   if (round) {
     // Where the band disappears behind the finger or the wrist, the mark often ends a little too early.
     const k = Math.max(4, Math.round(size * 0.05)), body = grow(grow(drawn, OUT_W, OUT_H, -k), OUT_W, OUT_H, k + 2);
@@ -427,7 +574,8 @@ export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buff
     for (let i = 0; i < N; i++) if (open[i]) gone[i] = 255;
   }
   const out = Buffer.from(patchFill(scene, gone, OUT_W, OUT_H));
-  if (round) {
+  if (hung) clothFill(out, scene, grow(hung.old, OUT_W, OUT_H, Math.max(8, Math.round(size * 0.02))), OUT_W, OUT_H); // the pendant now hangs somewhere else
+  if (round || hung) {
     const open = grow(gone, OUT_W, OUT_H, 2).map((v, i) => (keep[i] > 250 ? 0 : v));
     for (const r of [15, 15, 9]) evenBorders(out, open, OUT_W, OUT_H, r);
   }
@@ -477,7 +625,7 @@ export async function closeUpFromWornPhoto(photo: { mime_type: string; data: str
   const low = (b.y1 + 1 - region.top) / region.height, wide = pw / region.width;
   const [framing, read] = await Promise.all([
     ask<{ framing?: string }>([crop], FRAMING_QUESTION),
-    type === "necklace" && !lengthFrom(description) ? ask([crop], LENGTH_QUESTION) : null,
+    type === "necklace" ? ask([crop], LENGTH_QUESTION) : null,
   ]);
   const ends = type === "necklace" ? lengthFrom(description) || lengthLine(lengthInWords(read)).replace(/^Length: /, "") : "";
   const length = type === "necklace" ? `LENGTH OF THE NECKLACE, which is part of the product: its lowest point is ${Math.round(low * 100)}% of the way down the photo, and it must be exactly as far down in the new picture. ${ends ? `On the body, ${ends} ` : ""}The chain is never shorter or longer, and its two sides leave at the same places.` : "";
@@ -503,21 +651,17 @@ One ${type} only, no other jewelry. A real, photorealistic photo with natural sk
 
   // 3. Where the AI put its own version. The picture is cropped around it when it zoomed out, so this stays a close-up.
   const { width: PW = 0, height: PH = 0 } = await sharp(paintedPng).metadata();
-  const found = await mark(paintedPng, type, PW, PH);
+  // For a ring or a bracelet also the hand and arm, so an open cuff ends on the wrist and not beside it.
+  const [found, arm] = await Promise.all([mark(paintedPng, type, PW, PH), type === "bracelet" || type === "ring" ? mark(paintedPng, "arm", PW, PH).catch(() => null) : null]);
   if (!found) throw new Error(`The new picture has no ${type} to replace`);
-  if (type === "necklace") {
-    const f = found.box;
-    // At the same height and as wide as before, it has the same length. Only when the AI moved it, a reader compares the bodies.
-    const same = Math.abs((f.y1 + 1) / PH - low) < 0.05 && Math.abs((f.x1 - f.x0 + 1) / PW / wide - 1) < 0.15;
-    const r = same ? null : await ask<{ same_length?: boolean }>([crop, await sharp(paintedPng).resize(OUT_W, OUT_H, { fit: "fill" }).png().toBuffer()], `Both pictures show the same necklace on two people. Compare where its lowest point is on the body (throat, collarbones, armpits, bust, waist). Reply JSON {"same_length": true} when it ends at about the same place on both bodies, or {"same_length": false} when it is clearly shorter or longer in the second picture.`);
-    if (r?.same_length === false) throw new Error("The new picture shows the necklace at another length");
-  }
   const d = found.box, dh = d.y1 - d.y0 + 1, dw = d.x1 - d.x0 + 1;
   const show = frameAround(PW, PH, aroundOf(type, d, PH), d, Math.max(PH * 0.4, dh * 3.4, dw * 3));
   const scenePng = await cut(sharp(paintedPng), PW, PH, show, "copy");
   const drawn = await binary(await cut(sharp(found.px, { raw: { width: PW, height: PH, channels: 1 } }), PW, PH, show, "background"));
 
-  // 4. The real piece goes exactly over it.
-  const out = await layOver(crop, realMask, scenePng, drawn, type, OUT_W / region.width);
+  // 4. The real piece goes exactly over it. A necklace first gets its own length back: where it ends is known from its mark, and the reader finds the same place on both bodies.
+  const place = type === "necklace" && read ? onThisBody(Object.assign({}, Array.isArray(read) ? read[0] : read, { lowest: Math.round(low * 1000) }), await ask([scenePng], LENGTH_QUESTION)) : null;
+  const body = arm && (await binary(await cut(sharp(arm.px, { raw: { width: PW, height: PH, channels: 1 } }), PW, PH, show, "background")));
+  const out = await layOver(crop, realMask, scenePng, drawn, type, OUT_W / region.width, place, body);
   return dataUrl(await sharp(out, { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).jpeg({ quality: 93 }).toBuffer(), "image/jpeg");
 }

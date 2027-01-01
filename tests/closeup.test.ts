@@ -89,29 +89,46 @@ describe("close-ups with the real piece", () => {
     expect(ai.prompt).toContain("a sunny street");
   });
 
-  it("measures how long a necklace is, tells the AI, and stops when the new one is shorter", async () => {
-    const read = { lowest: 640, collarbones: 70, armpits: 350, bust: 490, waist: 850, on: "the front of the dress" };
-    let compared = 0;
-    const answers = (same: boolean) => async (q: string) => (q.includes("point at these heights") ? read : q.includes("how this photo is framed") ? null : (compared++, { same_length: same }));
+  const photoBody = { lowest: 640, collarbones: 70, armpits: 350, bust: 490, waist: 850, on: "the front of the dress" };
+  const bodies = (now: object) => { let n = 0; return async (q: string) => (q.includes("point at these heights") ? (n++ % 2 ? now : photoBody) : null); };
+
+  it("measures how long a necklace is, tells the AI, and stops when a plain chain is shorter", async () => {
     ai.paint = painter(1, 0, 0);
-    ai.json = answers(false);
+    ai.json = bodies(photoBody);
     await run("necklace");
-    expect(compared).toBe(0); // it ends at the same height and is as wide as before: that is the same length, whatever a reader says
     expect(ai.prompt).toMatch(/lowest point is \d\d% of the way down the photo/);
     expect(ai.prompt).toContain("its lowest point hangs below the bust, about halfway down to the waist, lying on the front of the dress");
     await run("necklace", "Length: it ends at the waist. A gold chain.");
     expect(ai.prompt).toContain("it ends at the waist."); // the brand's own correction wins
     expect(ai.prompt).not.toContain("below the bust");
     ai.paint = painter(0.7, 0, 0);
-    await expect(run("necklace")).rejects.toThrow("another length");
-    expect(compared).toBe(1);
-    await run("necklace").catch(() => {});
+    await expect(run("necklace")).rejects.toThrow("another length"); // a smaller loop on the same body
     ai.paint = painter(1, 0, 0);
+    ai.json = bodies({ ...photoBody, collarbones: 300, armpits: 560, bust: 660, waist: 880 });
+    await expect(run("necklace")).rejects.toThrow("another length"); // the same place in the picture, but higher on her body
     await run("ring"); // only necklaces are asked about
     expect(ai.prompt).not.toContain("LENGTH");
     ai.json = async () => { throw new Error("busy"); };
     await run("necklace"); // a busy reader never blocks the picture
     ai.json = async () => null;
+  });
+
+  it("hangs a pendant at its own place on the body, from where the new hair lets the chain out", async () => {
+    // The photo: a long chain from the top edge and a pendant. The new picture: she is further away, the chain comes out
+    // from under her hair at 380, and the AI hung the pendant too high.
+    const draw = (x: number, top: number, hang: number, low: number, half: number, f: string) => `<g fill="${f}" stroke="${f}" stroke-width="4"><path d="M ${432 - x} ${top} L ${432 - 30} ${hang} M ${432 + x} ${top} L ${432 + 30} ${hang}" fill="none"/><rect x="${432 - half}" y="${hang - 2}" width="${half * 2}" height="${low - hang}"/></g>`;
+    const flat = (body: string, back: string) => svg(864, 1536, `<rect width="864" height="1536" fill="${back}"/>${body}`);
+    const only = async (body: string) => sharp(await flat(body, "#000")).extractChannel(0).threshold(100).raw().toBuffer();
+    const mine = (f: string) => draw(250, 0, 780, 980, 55, f), theirs = (f: string) => draw(150, 380, 790, 980, 60, f);
+    const out = await layOver(await flat(mine("#e0b040"), "#101014"), await only(mine("#fff")), await flat(theirs("#b08030"), "#205038"), await only(theirs("#fff")), "necklace", 1, { low: 0.75, scale: 0.9 });
+    const gold = (x: number, y: number) => out[(y * 864 + x) * 3] > 130;
+    expect(gold(432, 1120)).toBe(true); // the pendant hangs at 75% of the height now
+    expect(gold(432, 1165)).toBe(false);
+    expect(gold(432, 860)).toBe(false); // and nothing is left where the AI had it
+    const line = (y: number) => Array.from({ length: 864 }, (_, x) => x).filter((x) => gold(x, y));
+    for (const y of [420, 600, 800]) { expect(line(y).some((x) => x < 420), `${y}`).toBe(true); expect(line(y).some((x) => x > 444), `${y}`).toBe(true); }
+    for (const y of [60, 200, 360]) expect(line(y), `${y}`).toEqual([]); // never over her hair or face
+    expect(Math.abs(line(400)[0] - 285)).toBeLessThan(12); // it starts where the new picture's chain comes out
   });
 
   it("tells the AI the photo's own framing, which wins over the scene", async () => {

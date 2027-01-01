@@ -3,7 +3,7 @@
  * main images and text. Runs on the server so the browser isn't blocked by CORS.
  */
 
-const MAX_IMAGES = 8; // enough to cover a few color options
+const MAX_IMAGES = 24; // every photo of almost any product page; the best ones are picked afterwards
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const UA = "Mozilla/5.0 (compatible; JewelryCreatorStudio/1.0)";
 
@@ -42,7 +42,7 @@ function metaAll(html: string, key: string): string[] {
   return out;
 }
 
-type Found = { title: string; text: string; images: string[]; variants: { name: string; image: string }[] };
+type Found = { title: string; text: string; images: string[]; variants: { name: string; image: string }[]; names: string[] };
 
 const abs = (i: string) => (i.startsWith("//") ? `https:${i}` : i);
 
@@ -66,6 +66,7 @@ async function shopifyImages(url: URL): Promise<Found | null> {
     variants: (p.variants ?? [])
       .filter((v) => v.title && v.featured_image?.src)
       .map((v) => ({ name: v.title as string, image: abs(v.featured_image!.src as string) })),
+    names: (p.variants ?? []).flatMap((v) => (v.title ? [v.title] : [])),
   };
 }
 
@@ -73,7 +74,7 @@ export type ProductPage = {
   title: string;
   text: string;
   images: { mime: string; data: string }[];
-  /** Options with their own photo; `index` points into `images`. */
+  /** Colors or versions; `index` points at the photo the shop shows for it in `images`, or -1 when it has none. */
   variants: { name: string; index: number }[];
 };
 
@@ -86,7 +87,7 @@ export async function readProductPage(url: URL): Promise<ProductPage> {
     const images = [...metaAll(html, "og:image"), ...metaAll(html, "twitter:image")];
     const title = metaAll(html, "og:title")[0] ?? /<title>([^<]*)<\/title>/i.exec(html)?.[1] ?? "";
     const text = [metaAll(html, "og:description")[0] ?? "", metaAll(html, "description")[0] ?? ""].join(" ");
-    found = { title, text, images, variants: [] };
+    found = { title, text, images, variants: [], names: [] };
   }
 
   // One option per distinct photo (sizes of the same color share a photo).
@@ -97,23 +98,29 @@ export async function readProductPage(url: URL): Promise<ProductPage> {
     .slice(0, MAX_IMAGES);
   if (!unique.length) throw new Error("No product photos found on that page");
 
+  const got = await Promise.all(
+    unique.map(async (src) => {
+      const safe = isSafePublicUrl(src);
+      if (!safe) return null;
+      // Shopify makes any size itself: 2000 pixels keep every detail, and twenty photos still load quickly.
+      if (safe.hostname === "cdn.shopify.com" || safe.pathname.includes("/cdn/shop/")) safe.searchParams.set("width", "2000");
+      const res = await fetch(safe, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(12_000) }).catch(() => null);
+      const mime = res?.headers.get("content-type")?.split(";")[0] ?? "";
+      if (!res?.ok || !mime.startsWith("image/")) return null;
+      const buf = await res.arrayBuffer().then((b) => Buffer.from(b)).catch(() => null);
+      return buf && buf.byteLength <= MAX_IMAGE_BYTES ? { src, mime, data: buf.toString("base64") } : null;
+    }),
+  );
   const images: ProductPage["images"] = [];
   const indexOf = new Map<string, number>();
-  for (const src of unique) {
-    const safe = isSafePublicUrl(src);
-    if (!safe) continue;
-    const res = await fetch(safe, { headers: { "User-Agent": UA } }).catch(() => null);
-    const mime = res?.headers.get("content-type")?.split(";")[0] ?? "";
-    if (!res?.ok || !mime.startsWith("image/")) continue;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.byteLength > MAX_IMAGE_BYTES) continue;
-    indexOf.set(src, images.length);
-    images.push({ mime, data: buf.toString("base64") });
-  }
+  for (const g of got) if (g) { indexOf.set(g.src, images.length); images.push({ mime: g.mime, data: g.data }); }
   if (!images.length) throw new Error("Couldn't download the product photos");
-  const variants = options
+  const named = options
     .map((v) => ({ name: v.name.split(" / ")[0], index: indexOf.get(new URL(v.image, url).toString()) ?? -1 }))
     .filter((v) => v.index >= 0);
+  // A shop often gives only some versions their own photo ("Set in Gold") and the others none ("Bracelet in Gold").
+  const more = named.length ? [...new Set(found.names.map((n) => n.split(" / ")[0]))].filter((n) => !named.some((v) => v.name === n)) : [];
+  const variants = [...named, ...more.map((name) => ({ name, index: -1 }))];
   return {
     title: found.title.trim(),
     text: found.text.replace(/\s+/g, " ").trim().slice(0, 3000),

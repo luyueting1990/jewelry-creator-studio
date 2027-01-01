@@ -1,0 +1,66 @@
+import { z } from "zod";
+
+/*
+ * A shop page can have twenty photos: the piece alone, worn, from far away, other pieces of the set, other colors.
+ * The reader says what each photo shows; the app picks the ones that are best to work with. Nobody has to add them by hand.
+ */
+export const MAX_PICKS = 4;
+
+export const lookQuestion = (type: string, count: number, title: string, options: string[]) => `These ${count} photos are from one product page of a jewelry shop${title ? ` ("${title}")` : ""}. The seller wants to work with the ${type}. Look at each photo, in order, starting with 0, and say what it shows.
+"shows": true when the ${type} itself is clearly visible. A photo with only another piece of the set (for example a ring when the seller wants the bracelet), only packaging or only text: false.
+"worn": true when a person wears the ${type} in it.
+"whole": true when the complete ${type} is inside the picture, or all of it that can be seen when it is worn.
+"size": how much of the picture's width or height the ${type} takes up, whichever is more, from 0 to 100.
+"sharp": true when its details are in focus.${options.length > 1 ? `\n"options": the shop sells these options: ${options.map((o) => `"${o}"`).join(", ")}. List every option that includes a ${type} looking like the one in the photo (the same color and version), or [] when you can't tell. An option without a ${type} never fits.` : ""}
+Return JSON {"photos": [{"n": 0, "shows": true, "worn": false, "whole": true, "size": 50, "sharp": true${options.length > 1 ? ', "options": []' : ""}}, ...]} with one entry for each of the ${count} photos.`;
+
+const Look = z.object({
+  n: z.number().int(),
+  shows: z.boolean().catch(true),
+  worn: z.boolean().catch(false),
+  whole: z.boolean().catch(true),
+  size: z.number().catch(0),
+  sharp: z.boolean().catch(true),
+  options: z.array(z.string()).catch([]).default([]),
+});
+export type PhotoLook = z.infer<typeof Look>;
+
+/** What the reader said, one entry a photo; null when it can't be used. */
+export function readLooks(answer: unknown, count: number): PhotoLook[] | null {
+  const list = (answer as { photos?: unknown } | null)?.photos ?? answer;
+  if (!Array.isArray(list)) return null;
+  const looks = list.flatMap((l) => { const r = Look.safeParse(l); return r.success && r.data.n >= 0 && r.data.n < count ? [r.data] : []; });
+  return new Set(looks.map((l) => l.n)).size >= Math.ceil(count / 2) ? looks : null;
+}
+
+/**
+ * The best photos for one piece (numbers of the photos): a close-up of it alone first, because that shows its details,
+ * then the best of it being worn, because that shows how it sits. `option`: the color or version the seller picked, and
+ * `own` the photo the shop itself shows for it.
+ */
+export function pickPhotos(looks: PhotoLook[], option: string | null = null, own = -1): number[] {
+  const plain = (s: string) => s.trim().toLowerCase();
+  const fits = looks.filter((l) => l.shows && (!option || l.n === own || l.options.some((o) => plain(o) === plain(option))));
+  const unsure = looks.filter((l) => l.shows && option && l.n !== own && !l.options.length);
+  const good = (l: PhotoLook) => (l.sharp ? 100 : 0) + (l.whole ? 60 : 0) + Math.max(0, Math.min(100, l.size)) - (l.size > 97 ? 30 : 0);
+  const best = (list: PhotoLook[]) => [...list].sort((a, b) => good(b) - good(a) || a.n - b.n).map((l) => l.n);
+  const alone = best(fits.filter((l) => !l.worn)), worn = best(fits.filter((l) => l.worn));
+  const order = [alone[0], worn[0], worn[1], alone[1], ...alone.slice(2), ...worn.slice(2)];
+  const picks = [...new Set(order.filter((n): n is number => n !== undefined))];
+  // Only when nothing is known for sure about this color: a photo of an unclear color is better than none.
+  if (option && picks.length === 1) picks.push(...best(unsure).filter((n) => !picks.includes(n)).slice(0, 1));
+  return picks.slice(0, MAX_PICKS);
+}
+
+/** The colors or versions the seller can choose, each with its best photos. Two names with the same photos are one choice. */
+export function pickOptions(looks: PhotoLook[] | null, options: { name: string; index: number }[], type: string): { name: string; photos: number[] }[] {
+  const out: { name: string; photos: number[] }[] = [];
+  for (const o of options) {
+    const photos = looks ? pickPhotos(looks, o.name, o.index) : o.index >= 0 ? [o.index] : [];
+    if (!photos.length) continue; // an option without this piece, such as only the earrings of a set
+    const twin = out.find((q) => q.photos.join() === photos.join());
+    if (!twin) out.push({ name: o.name, photos });
+    else if (!twin.name.toLowerCase().includes(type) && o.name.toLowerCase().includes(type)) twin.name = o.name;
+  }
+  return out;
+}

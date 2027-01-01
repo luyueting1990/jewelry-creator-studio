@@ -208,30 +208,89 @@ function toEdge(px: Uint8Array, mask: Uint8Array, w: number, h: number, r: numbe
 }
 
 /**
+ * What a large piece covered, when that is all cloth or all skin: the colors around it flow in evenly, with the fine grain
+ * of the cloth next to it. Copied patches would show as stripes on satin. Leaves `out` as it is when much of what is
+ * around it is something else, because then the patches are right.
+ */
+export function clothFill(out: Uint8Array, px: Uint8Array, hole: Uint8Array, w: number, h: number): void {
+  const ring = grow(hole, w, h, 6), tones: number[] = [];
+  const tone = (i: number) => px[i * 3] * 0.3 + px[i * 3 + 1] * 0.59 + px[i * 3 + 2] * 0.11 + (px[i * 3] - px[i * 3 + 2]) * 1.5;
+  let x0 = w, x1 = 0, y0 = h, y1 = 0;
+  for (let i = 0; i < hole.length; i++) {
+    if (hole[i] > 127) { const x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    else if (ring[i] > 127) tones.push(tone(i));
+  }
+  if (!tones.length) return;
+  tones.sort((a, b) => a - b);
+  const cloth = tones[tones.length >> 1], other = (i: number) => Math.abs(tone(i) - cloth) > 45;
+  if (tones.filter((t) => Math.abs(t - cloth) > 45).length > tones.length * 0.3) return;
+  // What is not that cloth (a chain, a neckline close by) gives no color to it: there, the cloth goes on as it is nearest by.
+  const around = grow(hole, w, h, 30), go = Uint8Array.from(px), known = new Uint8Array(w * h);
+  let front: number[] = [];
+  for (let i = 0; i < known.length; i++) if (around[i] > 127 && hole[i] < 128) known[i] = other(i) ? 0 : 1;
+  const clean = grow(Uint8Array.from(known, (v) => (v ? 255 : 0)), w, h, -2); // not the blurry pixels where the two meet
+  for (let i = 0; i < known.length; i++) { known[i] = clean[i] > 127 || (known[i] && ring[i] < 128 && around[i] < 128) ? 1 : 0; if (known[i]) front.push(i); }
+  while (front.length) {
+    const next: number[] = [];
+    for (const i of front) { const x = i % w; for (const o of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (o >= 0 && o < known.length && !known[o] && around[o] > 127) { known[o] = 1; for (let c = 0; c < 3; c++) go[o * 3 + c] = go[i * 3 + c]; next.push(o); } }
+    front = next;
+  }
+  const open = hole, even = smoothFill(go, hole, w, h);
+  // The grain: how each pixel differs from its surroundings, from the place beside it with the least going on.
+  const grain = (i: number, c: number) => { let t = 0; for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) t += px[(i + y * w + x) * 3 + c]; return px[i * 3 + c] - t / 49; };
+  const W = x1 - x0 + 1, H = y1 - y0 + 1;
+  let from = 0, calm = Infinity;
+  for (const [dx, dy] of [[0, H + 8], [W + 8, 0], [-W - 8, 0], [0, -H - 8], [W + 8, H + 8], [-W - 8, H + 8]]) {
+    if (x0 + dx < 4 || y0 + dy < 4 || x1 + dx > w - 5 || y1 + dy > h - 5) continue;
+    let t = 0, n = 0;
+    for (let y = y0; y <= y1; y += 4) for (let x = x0; x <= x1; x += 4) { const i = y * w + x; if (hole[i] > 127) { const j = i + dy * w + dx; t += open[j] > 127 ? 1e6 : Math.abs(grain(j, 1)) ** 2; n++; } }
+    if (t / n < calm) { calm = t / n; from = dy * w + dx; }
+  }
+  for (let i = 0; i < hole.length; i++) if (hole[i] > 127) for (let c = 0; c < 3; c++) out[i * 3 + c] = Math.max(0, Math.min(255, Math.round(even[i * 3 + c] + (from && calm < 60 ? grain(i + from, c) : 0))));
+}
+
+/**
  * Where two things meet in a filled part (a wrist and the street behind it), copied patches leave a torn border. Each
  * pixel near such a border takes the middle color of its surroundings, which turns it back into one line.
  */
 export function evenBorders(px: Uint8Array, filled: Uint8Array, w: number, h: number, r = 9): void {
-  const from = Uint8Array.from(px), gray = (i: number) => from[i * 3] * 0.3 + from[i * 3 + 1] * 0.59 + from[i * 3 + 2] * 0.11;
+  const from = Uint8Array.from(px);
   // Brightness and warmth: skin and a gray street can be equally bright.
-  const tone = (i: number) => gray(i) + (from[i * 3] - from[i * 3 + 2]) * 1.5;
+  const tone = new Float32Array(w * h);
+  for (let i = 0; i < tone.length; i++) tone[i] = from[i * 3] * 0.3 + from[i * 3 + 1] * 0.59 + from[i * 3 + 2] * 0.11 + (from[i * 3] - from[i * 3 + 2]) * 1.5;
+  const high = most(tone, w, h, r), low = most(tone.map((v) => -v), w, h, r);
+  const disc: number[] = [];
+  for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r) disc.push(y * w + x);
+  const n = disc.length, near = new Float32Array(n);
   for (let y = r; y < h - r; y++) for (let x = r; x < w - r; x++) {
     const i = y * w + x;
-    if (filled[i] < 128) continue;
-    const near: [number, number][] = [];
-    for (let Y = -r; Y <= r; Y++) for (let X = -r; X <= r; X++) if (X * X + Y * Y <= r * r) { const j = i + Y * w + X; near.push([tone(j), j]); }
-    near.sort((a, b) => a[0] - b[0]);
-    const n = near.length, lo = near[(n * 0.03) | 0][0], hi = near[(n * 0.97) | 0][0], k = Math.max(0, Math.min(1, (hi - lo - 45) / 30));
-    if (!k) continue;
+    if (filled[i] < 128 || high[i] + low[i] < 45) continue; // no border close by
+    for (let m = 0; m < n; m++) near[m] = tone[i + disc[m]];
+    near.sort();
+    const k = Math.max(0, Math.min(1, (near[(n * 0.97) | 0] - near[(n * 0.03) | 0] - 45) / 30));
     // A pixel that already is on the right side keeps its own grain.
-    const wrong = k * Math.max(0, Math.min(1, (Math.abs(tone(i) - near[n >> 1][0]) - 8) / 14));
+    const wrong = k * Math.max(0, Math.min(1, (Math.abs(tone[i] - near[n >> 1]) - 8) / 14));
     if (!wrong) continue;
-    for (let c = 0; c < 3; c++) {
-      let t = 0;
-      for (let m = (n * 0.45) | 0; m < n * 0.55; m++) t += from[near[m][1] * 3 + c];
-      px[i * 3 + c] = Math.round(from[i * 3 + c] * (1 - wrong) + (t / (Math.ceil(n * 0.55) - ((n * 0.45) | 0))) * wrong);
-    }
+    const a = near[(n * 0.45) | 0], b = near[Math.min(n - 1, Math.ceil(n * 0.55) - 1)], t = [0, 0, 0];
+    let c = 0;
+    for (const o of disc) if (tone[i + o] >= a && tone[i + o] <= b) { c++; for (let q = 0; q < 3; q++) t[q] += from[(i + o) * 3 + q]; }
+    for (let q = 0; q < 3; q++) px[i * 3 + q] = Math.round(from[i * 3 + q] * (1 - wrong) + (t[q] / c) * wrong);
   }
+}
+
+/** A mask as 0–1, blurred. */
+function softly(mask: Uint8Array, w: number, h: number, sigma: number): Float32Array {
+  const r = Math.ceil(sigma * 2.5), k = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sigma * sigma))), all = k.reduce((a, b) => a + b);
+  const pass = (src: Float32Array, step: number, other: number, n: number, m: number) => {
+    const out = new Float32Array(src.length);
+    for (let a = 0; a < m; a++) for (let b = 0; b < n; b++) {
+      let t = 0;
+      for (let d = -r; d <= r; d++) t += k[d + r] * src[a * other + Math.max(0, Math.min(n - 1, b + d)) * step];
+      out[a * other + b * step] = t / all;
+    }
+    return out;
+  };
+  return pass(pass(Float32Array.from(mask, (v) => v / 255), 1, w, w, h), w, 1, h, w);
 }
 
 /** Largest value within r pixels (a square). */
@@ -373,6 +432,11 @@ export function matte(px: Uint8Array, mask: Uint8Array, w: number, h: number, so
       alpha[i] = Math.round(255 * t);
       if (home[i] >= 0 && well[i] < 128) for (let c = 0; c < 3; c++) color[i * 3 + c] = px[home[i] * 3 + c];
     }
+  }
+  if (solid) {
+    // And no teeth in the outline of the broad parts: an edge is a line, not a saw.
+    const broad = grow(grow(mask, w, h, -6), w, h, 8), soft = softly(alpha, w, h, 1.5 * Math.max(1, blown));
+    for (let i = 0; i < alpha.length; i++) if (broad[i] > 127) alpha[i] = Math.round(255 * Math.max(0, Math.min(1, (soft[i] - 0.3) / 0.4)));
   }
   // Single pixels that only look different by chance: at an edge they make it look rough.
   const before = Uint8Array.from(alpha);

@@ -1,6 +1,7 @@
 "use client";
 
 import { JEWELRY, MEMBER_MAX_PIECES, maxPiecesFor, type JewelryType, type Plan } from "@/lib/brief";
+import { lengthFrom } from "@/lib/necklace";
 import { useState } from "react";
 import { PhotoPicker } from "./PhotoPicker";
 
@@ -165,9 +166,9 @@ async function dataUrlToFile(url: string, name: string): Promise<File> {
 }
 
 /** Paste a product page link; the server pulls its photos (and an earring's size if listed). */
-function ProductLink({ onLoaded }: { onLoaded: (patch: Partial<PieceDraft>) => void }) {
+function ProductLink({ type, onLoaded }: { type: JewelryType; onLoaded: (patch: Partial<PieceDraft>) => void }) {
   const [url, setUrl] = useState("");
-  const [options, setOptions] = useState<{ name: string; file: File }[]>([]);
+  const [options, setOptions] = useState<{ name: string; files: File[] }[]>([]);
   const [chosen, setChosen] = useState(0);
   const [state, setState] = useState<"idle" | "loading" | "error" | "done">("idle");
   const [message, setMessage] = useState("");
@@ -179,25 +180,26 @@ function ProductLink({ onLoaded }: { onLoaded: (patch: Partial<PieceDraft>) => v
       const res = await fetch("/api/product-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, type }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       const photos = await Promise.all(
         (json.images as string[]).map((u, i) => dataUrlToFile(u, `product-${i + 1}`)),
       );
-      const variants = (json.variants ?? []) as { name: string; index: number }[];
-      const opts = variants.filter((v) => photos[v.index]).map((v) => ({ name: v.name, file: photos[v.index] }));
+      const from = (list: unknown) => (Array.isArray(list) ? (list as number[]) : []).flatMap((n) => (photos[n] ? [photos[n]] : []));
+      const opts = ((json.variants ?? []) as { name: string; photos: number[] }[]).map((v) => ({ name: v.name, files: from(v.photos) })).filter((v) => v.files.length);
       setOptions(opts);
       setChosen(0);
-      // With color options, start with the first color's photo; the user can pick another below.
-      const patch: Partial<PieceDraft> = { photos: opts.length > 1 ? [opts[0].file] : photos.slice(0, 4), title: json.title };
+      // With color options, start with the first color; the user can pick another below.
+      const best = opts.length > 1 ? opts[0].files : from(json.photos);
+      const patch: Partial<PieceDraft> = { photos: (best.length ? best : photos).slice(0, 4), title: json.title };
       if (json.lengthMm) patch.lengthMm = String(json.lengthMm);
       if (json.widthMm) patch.widthMm = String(json.widthMm);
       onLoaded(patch);
       setState("done");
       setMessage(
-        `Got ${photos.length} photo${photos.length === 1 ? "" : "s"}${json.title ? ` from “${json.title}”` : ""}${
+        `${json.picked ? `Looked at all ${json.found ?? photos.length} photos` : `Got ${patch.photos?.length ?? 0} photo${patch.photos?.length === 1 ? "" : "s"}`}${json.title ? ` of “${json.title}”` : ""}${json.picked ? ` and picked the best for your ${type}` : ""}${
           json.lengthMm ? `, size ${json.lengthMm}${json.widthMm ? ` × ${json.widthMm}` : ""} mm from the listing` : ""
         }.${opts.length > 1 ? " Pick the color to shoot below." : ""}`,
       );
@@ -240,7 +242,7 @@ function ProductLink({ onLoaded }: { onLoaded: (patch: Partial<PieceDraft>) => v
                 type="button"
                 onClick={() => {
                   setChosen(i);
-                  onLoaded({ photos: [o.file] });
+                  onLoaded({ photos: o.files.slice(0, 4) });
                 }}
                 className={`rounded-full border px-3 py-1 text-xs ${chosen === i ? "border-black bg-black text-white" : "border-stone-300 hover:border-black"}`}
               >
@@ -329,9 +331,10 @@ export function PiecesEditor({
           </div>
           {p.fromLink && (
             <ProductLink
+              type={type}
               onLoaded={(patch) => {
                 // A product this brand already checked comes back with its confirmed description.
-                const saved = patch.title ? savedDescription(patch.title) : undefined;
+                const saved = patch.title ? savedDescription(patch.title, type) : undefined;
                 update(p.id, saved ? { ...patch, description: saved } : patch);
               }}
             />
@@ -379,7 +382,7 @@ export function PiecesEditor({
               piece={p}
               onChange={(description) => {
                 update(p.id, { description });
-                if (p.title && description !== undefined) rememberDescription(p.title, description);
+                if (p.title && description !== undefined) rememberDescription(p.title, p.type, description);
               }}
             />
           )}
@@ -480,17 +483,21 @@ function PieceCheck({ piece, onChange }: { piece: PieceDraft; onChange: (descrip
 
 /** Confirmed descriptions, kept on this device per product (by its listing title), so each product is checked once. */
 const DESC_KEY = "nwb-piece-descriptions";
-function savedDescription(title: string): string | undefined {
+function savedDescription(title: string, type: JewelryType): string | undefined {
   try {
-    return (JSON.parse(localStorage.getItem(DESC_KEY) ?? "{}") as Record<string, string>)[title];
+    const all = JSON.parse(localStorage.getItem(DESC_KEY) ?? "{}") as Record<string, string>;
+    // A set has one title for two pieces, so the type belongs to the name. Older texts were kept without it.
+    const text = all[`${title} (${type})`] ?? (type === "earring" ? all[title] : undefined);
+    // A necklace text without a measured length is from before the app could read it.
+    return type === "necklace" && text && !lengthFrom(text) ? undefined : text;
   } catch {
     return undefined;
   }
 }
-function rememberDescription(title: string, description: string) {
+function rememberDescription(title: string, type: JewelryType, description: string) {
   try {
     const all = JSON.parse(localStorage.getItem(DESC_KEY) ?? "{}") as Record<string, string>;
-    all[title] = description.slice(0, 900);
+    all[`${title} (${type})`] = description.slice(0, 900);
     localStorage.setItem(DESC_KEY, JSON.stringify(all));
   } catch {
     /* storage unavailable: it still works for this session */

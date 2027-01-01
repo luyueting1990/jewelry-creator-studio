@@ -12,7 +12,7 @@ import { WORN, heldOrLying } from "@/lib/worn";
 import { MAX_HELP_PHOTOS, cleanName, mentions, plainText, pointAtPhotos } from "@/lib/help-photos";
 import { z } from "zod";
 
-export const maxDuration = 120;
+export const maxDuration = 300; // a close-up takes about a minute and a half
 
 function files(form: FormData, key: string): File[] {
   return form.getAll(key).filter((f): f is File => f instanceof File && f.size > 0 && f.type.startsWith("image/"));

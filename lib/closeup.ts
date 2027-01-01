@@ -131,76 +131,140 @@ async function mark(image: Buffer, type: JewelryType, w: number, h: number): Pro
 }
 
 const gray = (px: Buffer) => sharp(px, { raw: { width: OUT_W, height: OUT_H, channels: 1 } });
-type Fit = { scale: number; dx: number; dy: number };
+/** Point c of the photo goes to point t of the new picture, scaled and turned (radians, clockwise). */
+type Fit = { scale: number; turn: number; cx: number; cy: number; tx: number; ty: number; score: number };
+
+/** How far the piece may turn: a ring or a bracelet turns with the hand, an earring or a necklace hangs straight down. */
+const MAX_TURN: Record<JewelryType, number> = { ring: 180, bracelet: 180, earring: 10, necklace: 10 };
 
 /**
- * How to scale and move the real piece (mask a) so it covers the redrawn one (mask b). Both are OUT_W × OUT_H.
+ * How to scale, turn and move the real piece (mask a, photo aRgb) so it sits like the redrawn one (mask b, picture bRgb).
+ * All are OUT_W × OUT_H. The shape gives the place; the colors tell which way a round piece is turned.
  * Thin wires and threads hardly overlap until they are almost in place, so it starts with blurred shapes, then sharp ones.
  */
-async function fitOver(a: Buffer, aBox: Box, b: Buffer, bBox: Box): Promise<Fit> {
-  const q = 4, w = OUT_W / q, h = OUT_H / q;
-  const cx = (aBox.x0 + aBox.x1) / 2 / q, cy = (aBox.y0 + aBox.y1) / 2 / q;
-  const long = Math.max(bBox.x1 - bBox.x0, bBox.y1 - bBox.y0) / q;
-  let best = {
-    s: Math.sqrt(((bBox.x1 - bBox.x0 + 1) * (bBox.y1 - bBox.y0 + 1)) / ((aBox.x1 - aBox.x0 + 1) * (aBox.y1 - aBox.y0 + 1))),
-    x: (bBox.x0 + bBox.x1) / 2 / q,
-    y: (bBox.y0 + bBox.y1) / 2 / q,
-    v: 0,
+async function fitOver(a: Buffer, aRgb: Buffer, b: Buffer, bRgb: Buffer, maxTurn: number): Promise<Fit> {
+  const middle = (m: Buffer) => {
+    let n = 0, x = 0, y = 0, r = 0;
+    for (let i = 0; i < N; i++) if (m[i] > 127) { n++; x += i % OUT_W; y += (i / OUT_W) | 0; }
+    x /= n; y /= n;
+    for (let i = 0; i < N; i++) if (m[i] > 127) r += ((i % OUT_W) - x) ** 2 + (((i / OUT_W) | 0) - y) ** 2;
+    return { x, y, r: Math.sqrt(r / n) };
   };
-  const start = best.s;
-  for (const [blur, steps] of [
-    [Math.max(2, long * 0.06), [[0.06, 4], [0.03, 2], [0.015, 1]]],
-    [Math.max(1, long * 0.02), [[0.03, 2], [0.015, 1], [0.008, 0.5]]],
-    [0.8, [[0.015, 1], [0.008, 0.5], [0.004, 0.25]]],
-  ] as [number, [number, number][]][]) {
-    const small = async (px: Buffer, size: number) => {
-      const raw = await gray(px).resize(w, h, { fit: "fill" }).extractChannel(0).raw().toBuffer();
-      return sharp(raw, { raw: { width: w, height: h, channels: 1 } }).blur(Math.max(0.5, size)).extractChannel(0).raw().toBuffer();
-    };
-    const [A, B] = [await small(a, blur / start), await small(b, blur)];
-    const pts: [number, number, number][] = [];
-    let aa = 0, bb = 0;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = A[y * w + x]; if (v > 1) { pts.push([x, y, v]); aa += v * v; } bb += B[y * w + x] ** 2; }
-    const score = (s: number, mx: number, my: number) => {
-      let hit = 0;
-      for (const [x, y, v] of pts) {
-        const X = Math.round(mx + (x - cx) * s), Y = Math.round(my + (y - cy) * s);
-        if (X >= 0 && Y >= 0 && X < w && Y < h) hit += v * B[Y * w + X];
-      }
-      return (hit * s) / Math.sqrt(aa * bb); // how alike the two shapes are, whatever their size
-    };
-    best.v = score(best.s, best.x, best.y);
-    for (const [ds, dm] of steps) {
-      for (let moved = true, n = 0; moved && n < 12; n++) {
-        moved = false;
-        const from = best;
-        for (const s of [-ds, 0, ds]) for (const x of [-dm, 0, dm]) for (const y of [-dm, 0, dm]) {
-          const t = { s: from.s * (1 + s), x: from.x + x, y: from.y + y };
-          const v = score(t.s, t.x, t.y);
-          if (v > best.v + 1e-6) { best = { ...t, v }; moved = true; }
+  const A = middle(a), B = middle(b), start = B.r / A.r;
+  const grid = (mask: Buffer, rgb: Buffer, m: { x: number; y: number }, unit: number, blur: number, G: number) => {
+    const mean = [0, 0, 0], f = [0, 1, 2, 3].map(() => new Float32Array(G * G));
+    let n = 0, dev = 0;
+    for (let i = 0; i < N; i++) if (mask[i] > 127) { n++; for (let c = 0; c < 3; c++) mean[c] += rgb[i * 3 + c]; }
+    for (let c = 0; c < 3; c++) mean[c] /= n;
+    const k = Math.max(1, Math.ceil(unit));
+    for (let v = 0; v < G; v++) for (let u = 0; u < G; u++) for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) {
+      const X = Math.round(m.x + (u + (x + 0.5) / k - G / 2) * unit), Y = Math.round(m.y + (v + (y + 0.5) / k - G / 2) * unit), i = Y * OUT_W + X;
+      if (X < 0 || Y < 0 || X >= OUT_W || Y >= OUT_H || mask[i] < 128) continue;
+      f[0][v * G + u] += 1 / (k * k);
+      for (let c = 0; c < 3; c++) f[c + 1][v * G + u] += (rgb[i * 3 + c] - mean[c]) / (k * k);
+    }
+    for (let c = 1; c < 4; c++) for (const v of f[c]) dev += v * v;
+    const same = Math.sqrt(dev / (G * G)) || 1;
+    for (let c = 1; c < 4; c++) for (let i = 0; i < G * G; i++) f[c][i] /= same;
+    return f.map((v) => smooth(v, G, blur));
+  };
+  // Both pieces go on a small grid of G × G points: rough first, for every way it can be turned, then finer.
+  // x and y count in parts of the piece's size, so they stay right when the grid changes.
+  let best = { s: 1, t: 0, x: 0, y: 0, v: -1 };
+  for (const [G, blur, turns, steps] of [
+    [48, 1.9, true, [[0.05, 8, 0.12], [0.025, 4, 0.06]]],
+    [128, 1.8, false, [[0.025, 4, 0.06], [0.012, 2, 0.03]]],
+    [128, 0.8, false, [[0.012, 2, 0.03], [0.006, 1, 0.015], [0.003, 0.5, 0.0075]]],
+  ] as [number, number, boolean, [number, number, number][]][]) {
+    const step = Math.max(0.5, B.r / (G * 0.1875)), one = B.r / step;
+    const [fa, fb] = [grid(a, aRgb, A, step / start, blur, G), grid(b, bRgb, B, step, blur, G)];
+    const pts: number[] = [];
+    for (let i = 0; i < G * G; i++) if (fa[0][i] > 0.02) pts.push(i);
+    const energy = (f: Float32Array[], from: number, to: number) => { let e = 0; for (let c = from; c < to; c++) for (const v of f[c]) e += v * v; return Math.sqrt(e) || 1; };
+    const [ma, mb, ca, cb] = [energy(fa, 0, 1), energy(fb, 0, 1), energy(fa, 1, 4), energy(fb, 1, 4)];
+    const score = (s: number, t: number, x: number, y: number) => {
+      const cos = Math.cos((t * Math.PI) / 180) * s, sin = Math.sin((t * Math.PI) / 180) * s;
+      let shape = 0, color = 0;
+      for (const i of pts) {
+        const u = (i % G) - G / 2, v = ((i / G) | 0) - G / 2;
+        const X = u * cos - v * sin + x * one + G / 2, Y = u * sin + v * cos + y * one + G / 2;
+        const X0 = Math.floor(X), Y0 = Math.floor(Y);
+        if (X0 < 0 || Y0 < 0 || X0 >= G - 1 || Y0 >= G - 1) continue;
+        const fx = X - X0, fy = Y - Y0, j = Y0 * G + X0;
+        for (let c = 0; c < 4; c++) {
+          const w = fb[c], at = (w[j] * (1 - fx) + w[j + 1] * fx) * (1 - fy) + (w[j + G] * (1 - fx) + w[j + G + 1] * fx) * fy;
+          if (c) color += fa[c][i] * at; else shape += fa[c][i] * at;
         }
       }
-    }
+      // What hangs, hangs: such a piece only turns when that is clearly a better match.
+      return (s * (shape / (ma * mb) + 0.5 * (color / (ca * cb)))) / 1.5 - (maxTurn < 90 ? 0.003 * Math.abs(t) : 0);
+    };
+    const climb = (from: typeof best, list: [number, number, number][]) => {
+      let top = { ...from, v: score(from.s, from.t, from.x, from.y) };
+      for (const [ds, dt, dm] of list) for (let moved = true, n = 0; moved && n < 12; n++) {
+        moved = false;
+        const c = top;
+        for (const [s, t, x, y] of [[ds, 0, 0, 0], [-ds, 0, 0, 0], [0, dt, 0, 0], [0, -dt, 0, 0], [0, 0, dm, 0], [0, 0, -dm, 0], [0, 0, 0, dm], [0, 0, 0, -dm]]) {
+          const q = { s: c.s * (1 + s), t: c.t + t, x: c.x + x, y: c.y + y };
+          if (Math.abs(q.t) > maxTurn && maxTurn < 180) continue;
+          const v = score(q.s, q.t, q.x, q.y);
+          if (v > top.v + 1e-6) { top = { ...q, v }; moved = true; }
+        }
+      }
+      return top;
+    };
+    if (turns) {
+      const tries: number[] = maxTurn >= 180 ? Array.from({ length: 24 }, (_, i) => i * 15 - 180) : [0];
+      best = tries.map((t) => climb({ s: 1, t, x: 0, y: 0, v: 0 }, steps)).reduce((p, q) => (q.v > p.v ? q : p));
+    } else best = climb(best, steps);
   }
-  return { scale: best.s, dx: (best.x - cx * best.s) * q, dy: (best.y - cy * best.s) * q };
+  return { scale: best.s * start, turn: (best.t * Math.PI) / 180, cx: A.x, cy: A.y, tx: B.x + best.x * B.r, ty: B.y + best.y * B.r, score: best.v };
+}
+
+/** Blurs a small square grid. */
+function smooth(src: Float32Array, n: number, sigma: number): Float32Array {
+  const r = Math.ceil(sigma * 2.5), k = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sigma * sigma)));
+  const sum = k.reduce((a, b) => a + b, 0);
+  const pass = (v: Float32Array, along: number, across: number) => {
+    const out = new Float32Array(v.length);
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+      let t = 0;
+      for (let d = -r; d <= r; d++) if (b + d >= 0 && b + d < n) t += v[a * across + (b + d) * along] * k[d + r];
+      out[a * across + b * along] = t / sum;
+    }
+    return out;
+  };
+  return pass(pass(src, 1, n), n, 1);
+}
+
+/** Where a point of the photo goes. */
+function moved(f: Fit, x: number, y: number): { x: number; y: number } {
+  const c = Math.cos(f.turn) * f.scale, s = Math.sin(f.turn) * f.scale;
+  return { x: f.tx + (x - f.cx) * c - (y - f.cy) * s, y: f.ty + (x - f.cx) * s + (y - f.cy) * c };
 }
 
 /** Applies a fit to a picture of OUT_W × OUT_H, returning raw pixels of the same size (empty parts are black). */
 async function moveBy(image: Buffer, channels: 1 | 3, f: Fit): Promise<Buffer> {
-  const src = await sharp(image, { raw: { width: OUT_W, height: OUT_H, channels } });
-  return src
-    .affine([f.scale, 0, 0, f.scale], { background: "black", odx: 0, ody: 0, interpolator: "bicubic" })
-    .toColourspace(channels === 1 ? "b-w" : "srgb")
-    .raw()
-    .toBuffer({ resolveWithObject: true })
-    .then(({ data, info }) => {
-      const out = Buffer.alloc(N * channels);
-      const ox = Math.round(f.dx), oy = Math.round(f.dy), c = info.channels;
-      for (let y = Math.max(0, oy); y < Math.min(OUT_H, oy + info.height); y++)
-        for (let x = Math.max(0, ox); x < Math.min(OUT_W, ox + info.width); x++)
-          for (let k = 0; k < channels; k++) out[(y * OUT_W + x) * channels + k] = data[((y - oy) * info.width + (x - ox)) * c + Math.min(k, c - 1)];
-      return out;
-    });
+  const w = Math.max(8, Math.round(OUT_W * f.scale)), h = Math.max(8, Math.round(OUT_H * f.scale));
+  const { data, info } = await sharp(image, { raw: { width: OUT_W, height: OUT_H, channels } }).resize(w, h, { fit: "fill" }).toColourspace(channels === 1 ? "b-w" : "srgb").raw().toBuffer({ resolveWithObject: true });
+  const out = Buffer.alloc(N * channels), cos = Math.cos(f.turn), sin = Math.sin(f.turn), q = info.channels;
+  const sx = w / OUT_W, sy = h / OUT_H;
+  // Turning mixes neighbouring pixels a little; four by four keeps it sharp. Without a turn, whole pixels stay as they are.
+  const cubic = (t: number) => { const a = Math.abs(t); return a < 1 ? 1.5 * a ** 3 - 2.5 * a * a + 1 : a < 2 ? -0.5 * a ** 3 + 2.5 * a * a - 4 * a + 2 : 0; };
+  for (let y = 0; y < OUT_H; y++) for (let x = 0; x < OUT_W; x++) {
+    const dx = x - f.tx, dy = y - f.ty;
+    let X = f.cx * sx + dx * cos + dy * sin, Y = f.cy * sy - dx * sin + dy * cos;
+    if (!f.turn) { X = Math.round(X); Y = Math.round(Y); }
+    if (X < 1 || Y < 1 || X >= w - 2 || Y >= h - 2) continue;
+    const X0 = Math.floor(X), Y0 = Math.floor(Y);
+    for (let c = 0; c < channels; c++) {
+      let t = 0;
+      if (!f.turn) t = data[(Y0 * w + X0) * q + c];
+      else for (let j = -1; j < 3; j++) for (let i = -1; i < 3; i++) t += data[((Y0 + j) * w + X0 + i) * q + c] * cubic(X - X0 - i) * cubic(Y - Y0 - j);
+      out[(y * OUT_W + x) * channels + c] = Math.max(0, Math.min(255, Math.round(t)));
+    }
+  }
+  return out;
 }
 
 /** A 0/255 mask from a cut-out picture of OUT_W × OUT_H. */
@@ -252,32 +316,44 @@ function tuckBehindEar(color: Buffer, alpha: Buffer, mask: Buffer, drawn: Buffer
 export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buffer, drawn: Buffer, type: JewelryType): Promise<Buffer> {
   const realBox = bbox(realMask, OUT_W, OUT_H, 0.0001), drawnBox = bbox(drawn, OUT_W, OUT_H, 0.0001);
   if (!realBox || !drawnBox) throw new Error(`Couldn't find the ${type}`);
-  const fit = await fitOver(realMask, realBox, drawn, drawnBox);
+  const photoRaw = await sharp(photoPng).removeAlpha().raw().toBuffer(), scene = await sharp(scenePng).removeAlpha().raw().toBuffer();
+  const fit = await fitOver(realMask, photoRaw, drawn, scene, MAX_TURN[type]);
+  if (fit.score < 0.5) throw new Error(`The real ${type} doesn't line up with the new picture (only ${Math.round(fit.score * 100)}% alike)`);
+  if (Math.abs(fit.turn) < 0.02) fit.turn = 0;
   if (fit.scale < 0.2 || fit.scale > 2.5) throw new Error(`The new picture shows the ${type} at another size (${fit.scale.toFixed(2)})`);
   const size = Math.max(drawnBox.y1 - drawnBox.y0, drawnBox.x1 - drawnBox.x0) + 1;
   if (type === "earring") {
     // It hangs from the ear: where the two shapes differ a little, the top must still be exactly at the piercing.
     const [a, b] = [topOf(realMask, realBox), topOf(drawn, drawnBox)];
-    const dx = b.x - (a.x * fit.scale + fit.dx), dy = b.y - (a.y * fit.scale + fit.dy);
-    if (Math.hypot(dx, dy) < size * 0.1) { fit.dx += dx; fit.dy += dy; }
+    const at = moved(fit, a.x, a.y);
+    if (Math.hypot(b.x - at.x, b.y - at.y) < size * 0.1) { fit.tx += b.x - at.x; fit.ty += b.y - at.y; }
   }
   const mask = await moveBy(realMask, 1, fit);
   // The AI's version is taken out completely, so the two only have to hang in the same place at about the same size.
   const near = grow(mask, OUT_W, OUT_H, Math.max(6, Math.round(size * 0.07)));
-  let over = 0, all = 0;
-  for (let i = 0; i < N; i++) if (drawn[i] > 127) { all++; if (near[i] < 128) over++; }
-  if (over > all * 0.15) throw new Error(`The real ${type} doesn't line up with the new picture (${Math.round((over / all) * 100)}% sticks out)`);
+  const close = grow(drawn, OUT_W, OUT_H, Math.max(6, Math.round(size * 0.07)));
+  let over = 0, all = 0, under = 0, mine = 0;
+  for (let i = 0; i < N; i++) {
+    if (drawn[i] > 127) { all++; if (near[i] < 128) over++; }
+    if (mask[i] > 127) { mine++; if (close[i] < 128) under++; }
+  }
+  if (over > all * 0.15 || under > mine * 0.3) throw new Error(`The real ${type} doesn't line up with the new picture (${Math.round(Math.max(over / all, under / mine) * 100)}% sticks out)`);
 
   // The real piece without the skin that came along at its edge, moved to its place.
-  const photoRaw = await sharp(photoPng).removeAlpha().raw().toBuffer();
   const { alpha, color } = matte(photoRaw, threads(photoRaw, realMask, OUT_W, OUT_H), OUT_W, OUT_H);
   const real = await moveBy(Buffer.from(color), 3, fit);
   const keep = await moveBy(Buffer.from(alpha), 1, fit);
   if (type === "earring") tuckBehindEar(real, keep, mask, drawn, size);
 
   // The AI's version goes away: hair continues as hair and skin as skin.
-  const scene = await sharp(scenePng).removeAlpha().raw().toBuffer();
-  const out = Buffer.from(patchFill(scene, grow(threads(scene, drawn, OUT_W, OUT_H), OUT_W, OUT_H, 4), OUT_W, OUT_H));
+  const gone = grow(threads(scene, drawn, OUT_W, OUT_H), OUT_W, OUT_H, 4);
+  if (type === "ring" || type === "bracelet") {
+    // Where the band disappears behind the finger or the wrist, the mark often ends a little too early.
+    const k = Math.max(4, Math.round(size * 0.05)), body = grow(grow(drawn, OUT_W, OUT_H, -k), OUT_W, OUT_H, k + 2);
+    const ends = grow(Uint8Array.from(drawn, (v, i) => (v > 127 && body[i] < 128 ? 255 : 0)), OUT_W, OUT_H, k);
+    for (let i = 0; i < N; i++) if (ends[i]) gone[i] = 255;
+  }
+  const out = Buffer.from(patchFill(scene, gone, OUT_W, OUT_H));
 
   // A soft shadow where the piece touches, then the piece itself.
   const shade = await gray(keep).blur(Math.max(3, size * 0.018)).extractChannel(0).raw().toBuffer();

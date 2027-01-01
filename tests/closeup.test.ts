@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 
-vi.setConfig({ testTimeout: 30_000 }); // real picture work on full-size pictures
+vi.setConfig({ testTimeout: 90_000 }); // real picture work on full-size pictures
 
 const ai = vi.hoisted(() => ({ paint: async (crop: Buffer): Promise<string> => crop.toString("base64"), prompt: "" }));
 vi.mock("../lib/gemini", async (real) => ({
@@ -86,6 +86,25 @@ describe("close-ups with the real piece", () => {
     expect(r.old).toBeLessThan(0.05); // the old photo is gone
     expect(r.calls.every((u) => u.includes("sam-3"))).toBe(true);
     expect(ai.prompt).toContain("a sunny street");
+  });
+
+  it("turns a ring with the hand, and leaves an earring hanging", async () => {
+    const turned = (deg: number) => async (crop: Buffer) => {
+      const { width: w = 0, height: h = 0 } = await sharp(crop).metadata();
+      const red = await sharp({ create: { width: w, height: h, channels: 3, background: REDRAWN } }).joinChannel(await sharp(await reds(crop)).extractChannel(0).toBuffer()).png().toBuffer();
+      const r = await sharp(red).rotate(deg, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer({ resolveWithObject: true });
+      const back = await sharp({ create: { width: r.info.width, height: r.info.height, channels: 3, background: "#20a040" } }).composite([{ input: r.data }]).png().toBuffer();
+      const big = await sharp({ create: { width: 2400, height: 2400, channels: 3, background: "#20a040" } }).composite([{ input: back, left: (2400 - r.info.width) >> 1, top: (2400 - r.info.height) >> 1 }]).png().toBuffer();
+      return url(await sharp(big).extract({ left: (2400 - w) >> 1, top: (2400 - h) >> 1, width: w, height: h }).png().toBuffer());
+    };
+    for (const deg of [65, -40, 170]) {
+      ai.paint = turned(deg);
+      const r = await run("ring");
+      expect(r.real, `${deg}`).toBeGreaterThan(4000);
+      expect(r.redrawn / r.real, `${deg}`).toBeLessThan(0.03);
+    }
+    ai.paint = turned(60);
+    await expect(run("earring")).rejects.toThrow(/line up/); // an earring that hangs sideways is a wrong picture
   });
 
   it("stops when the new picture doesn't match the photo", async () => {

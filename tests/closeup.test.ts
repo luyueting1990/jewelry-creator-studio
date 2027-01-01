@@ -13,7 +13,7 @@ vi.mock("../lib/gemini", async (real) => ({
     return ai.paint(Buffer.from(photo.inline_data.data, "base64"));
   },
 }));
-import { closeUpFromWornPhoto, frameAround, layOver } from "../lib/closeup";
+import { closeUpFromWornPhoto, frameAround, layOver, type CloseUpInfo } from "../lib/closeup";
 import { heldOrLying } from "../lib/worn";
 import type { JewelryType } from "../lib/brief";
 
@@ -129,6 +129,29 @@ describe("close-ups with the real piece", () => {
     for (const y of [420, 600, 800]) { expect(line(y).some((x) => x < 420), `${y}`).toBe(true); expect(line(y).some((x) => x > 444), `${y}`).toBe(true); }
     for (const y of [60, 200, 360]) expect(line(y), `${y}`).toEqual([]); // never over her hair or face
     expect(Math.abs(line(400)[0] - 285)).toBeLessThan(12); // it starts where the new picture's chain comes out
+  });
+
+  it("tells the camera where the piece is and what is near, so it can film the picture as it is", async () => {
+    ai.paint = painter(1, 0, 0);
+    const info: CloseUpInfo = { tell: [] };
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      const { image_url, prompt } = JSON.parse(String(init.body)) as { image_url: string; prompt: string };
+      const px = Buffer.from(image_url.split(",")[1], "base64"), { width: w = 0, height: h = 0 } = await sharp(px).metadata();
+      // The person is the right half of the picture.
+      const mask = prompt === "person" ? await svg(w, h, `<rect width="${w}" height="${h}" fill="#000"/><rect x="${w / 2}" width="${w / 2}" height="${h}" fill="#fff"/>`) : prompt === "arm" ? null : await reds(px);
+      return new Response(JSON.stringify({ masks: mask ? [{ url: url(mask) }] : [], scores: [0.9] }), { status: 200 });
+    });
+    await closeUpFromWornPhoto({ mime_type: "image/png", data: (await photoOf("bracelet")).toString("base64") }, "a sunny street", "bracelet", "", info);
+    expect(info.at?.x).toBeGreaterThan(0.3);
+    expect(info.at?.x).toBeLessThan(0.7);
+    const front = await sharp(Buffer.from(info.front!.split(",")[1], "base64")).extractChannel(0).raw().toBuffer({ resolveWithObject: true });
+    expect([front.info.width, front.info.height]).toEqual([216, 384]);
+    const on = (x: number, y: number) => front.data[Math.round(y * 384) * 216 + Math.round(x * 216)] > 127;
+    expect(on(0.9, 0.2)).toBe(true); // her
+    expect(on(0.05, 0.2)).toBe(false); // behind her
+    let left = 0;
+    for (let y = 0; y < 384; y++) for (let x = 0; x < 100; x++) if (front.data[y * 216 + x] > 127) left++;
+    expect(left).toBeGreaterThan(50); // the part of the bracelet beside her moves with her
   });
 
   it("tells the AI the photo's own framing, which wins over the scene", async () => {

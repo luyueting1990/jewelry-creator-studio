@@ -106,7 +106,7 @@ async function cut(image: Sharp, W: number, H: number, r: { left: number; top: n
 }
 
 /** Marks every part of the piece (a front-and-back earring is two parts) as a 0/255 picture; null when there is none. */
-async function mark(image: Buffer, type: JewelryType | "arm", w: number, h: number): Promise<{ px: Buffer; box: Box } | null> {
+async function mark(image: Buffer, type: JewelryType | "arm" | "person", w: number, h: number): Promise<{ px: Buffer; box: Box } | null> {
   const out = await falRun(SEGMENT_MODEL, { image_url: dataUrl(image, "image/png"), prompt: type, apply_mask: false, return_multiple_masks: true, max_masks: 6, include_scores: true, sync_mode: true });
   const scores = Array.isArray(out.scores) ? (out.scores as number[]) : [];
   const found: { px: Buffer; box: Box; size: number }[] = [];
@@ -511,7 +511,7 @@ function inThisLight(color: Buffer, alpha: Buffer, scene: Buffer, drawn: Buffer)
  * Lays the real piece from the photo over the one the AI drew, and covers what sticks out of it.
  * Everything is OUT_W × OUT_H (`blown`: how many times the photo was enlarged for that); returns raw RGB pixels. Throws when the two are not the same piece in the same pose.
  */
-export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buffer, drawn: Buffer, type: JewelryType, blown = 1, place: { low: number; scale: number } | null = null, body: Buffer | null = null): Promise<Buffer> {
+export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buffer, drawn: Buffer, type: JewelryType, blown = 1, place: { low: number; scale: number } | null = null, body: Buffer | null = null, seen: { keep?: Buffer } = {}): Promise<Buffer> {
   const realBox = bbox(realMask, OUT_W, OUT_H, 0.0001), drawnBox = bbox(drawn, OUT_W, OUT_H, 0.0001);
   if (!realBox || !drawnBox) throw new Error(`Couldn't find the ${type}`);
   const photoRaw = await sharp(photoPng).removeAlpha().raw().toBuffer(), scene = await sharp(scenePng).removeAlpha().raw().toBuffer();
@@ -580,6 +580,7 @@ export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buff
     for (const r of [15, 15, 9]) evenBorders(out, open, OUT_W, OUT_H, r);
   }
 
+  seen.keep = keep;
   // A soft shadow where the piece touches, then the piece itself.
   const shade = await gray(keep).blur(Math.max(3, size * 0.018)).extractChannel(0).raw().toBuffer();
   const drop = Math.round(size * 0.012) + 1;
@@ -598,13 +599,29 @@ async function ask<T = unknown>(pngs: Buffer[], question: string, usable: (a: un
 /** The pose and the crop in words. Without them the AI follows the scene's text instead, turns the arm and steps back. */
 const FRAMING_QUESTION = `Describe only how this photo is framed, so that someone who can't see it could take the same one: which part of the body it shows, where that part comes into the picture and where it leaves it, in which direction it points (for example: the forearm runs from the top left to the bottom right), what the hand or the head does, which way the person faces, and where the picture cuts the body off. Say whether any face or head hair is in it. Nothing about colors, clothes, jewelry or the background. Reply JSON {"framing": "<at most 60 words>"}.`;
 
+/** What a camera move needs to know about the finished picture. Without a mark of the person, everything moves as one. */
+async function forCamera(keep: Buffer, marks: (Buffer | null)[]): Promise<Pick<CloseUpInfo, "front" | "at">> {
+  const box = bbox(Buffer.from(keep.map((v) => (v > 127 ? 255 : 0))), OUT_W, OUT_H, 0.0001);
+  const at = box ? { x: (box.x0 + box.x1) / 2 / OUT_W, y: (box.y0 + box.y1) / 2 / OUT_H } : undefined;
+  const there = marks.filter((m): m is Buffer => Boolean(m));
+  if (!there.length) return { at };
+  // The piece belongs to her: where it stands out beside the wrist or the neck, it must move with her and never bend.
+  const all = grow(keep, OUT_W, OUT_H, 3);
+  for (const m of there) for (let i = 0; i < N; i++) if (m[i] > 127) all[i] = 255;
+  const png = await sharp(Buffer.from(all), { raw: { width: OUT_W, height: OUT_H, channels: 1 } }).resize(OUT_W / 4, OUT_H / 4, { fit: "fill" }).png().toBuffer();
+  return { at, front: dataUrl(png, "image/png") };
+}
+
+/** `front`: a small mark (PNG) of the person and the jewelry, so a camera move knows what is near. `at`: the middle of the piece, in parts of the picture. */
+export type CloseUpInfo = { tell: string[]; front?: string; at?: { x: number; y: number } };
+
 /**
  * Makes a 9:16 close-up from a worn product photo, keeping the piece exact.
  * `scene` describes everything that may change (model look, hair, clothes, place, light).
  * `description` is the brand's own text about the piece: a necklace length it gives wins over what the AI reads.
- * `tell` collects what the user has to check, when the app couldn't.
+ * `info` collects what the user has to check when the app couldn't, and what the camera needs to film the picture.
  */
-export async function closeUpFromWornPhoto(photo: { mime_type: string; data: string }, scene: string, type: JewelryType = "earring", description = "", tell: string[] = []): Promise<string> {
+export async function closeUpFromWornPhoto(photo: { mime_type: string; data: string }, scene: string, type: JewelryType = "earring", description = "", info: CloseUpInfo = { tell: [] }): Promise<string> {
   const src = await sharp(Buffer.from(photo.data, "base64")).rotate().removeAlpha().png().toBuffer();
   const { width: W = 0, height: H = 0 } = await sharp(src).metadata();
   if (!W || !H) throw new Error("Couldn't read the product photo");
@@ -651,7 +668,11 @@ One ${type} only, no other jewelry. A real, photorealistic photo with natural sk
   // 3. Where the AI put its own version. The picture is cropped around it when it zoomed out, so this stays a close-up.
   const { width: PW = 0, height: PH = 0 } = await sharp(paintedPng).metadata();
   // For a ring or a bracelet also the hand and arm, so an open cuff ends on the wrist and not beside it.
-  const [found, arm] = await Promise.all([mark(paintedPng, type, PW, PH), type === "bracelet" || type === "ring" ? mark(paintedPng, "arm", PW, PH).catch(() => null) : null]);
+  const [found, arm, person] = await Promise.all([
+    mark(paintedPng, type, PW, PH),
+    type === "bracelet" || type === "ring" ? mark(paintedPng, "arm", PW, PH).catch(() => null) : null,
+    mark(paintedPng, "person", PW, PH).catch(() => null),
+  ]);
   if (!found) throw new Error(`The new picture has no ${type} to replace`);
   const d = found.box, dh = d.y1 - d.y0 + 1, dw = d.x1 - d.x0 + 1;
   const show = frameAround(PW, PH, aroundOf(type, d, PH), d, Math.max(PH * 0.4, dh * 3.4, dw * 3));
@@ -660,8 +681,11 @@ One ${type} only, no other jewelry. A real, photorealistic photo with natural sk
 
   // 4. The real piece goes exactly over it. A necklace first gets its own length back: where it ends is known from its mark, and the reader finds the same place on both bodies.
   const place = type === "necklace" && read ? onThisBody(Object.assign({}, Array.isArray(read) ? read[0] : read, { lowest: Math.round(low * 1000) }), await ask([scenePng], LENGTH_QUESTION, readable)) : null;
-  if (type === "necklace" && !place) tell.push("the app couldn't measure how long the necklace is on the new model. Compare where it ends with your photo, or press Redo.");
+  if (type === "necklace" && !place) info.tell.push("the app couldn't measure how long the necklace is on the new model. Compare where it ends with your photo, or press Redo.");
   const body = arm && (await binary(await cut(sharp(arm.px, { raw: { width: PW, height: PH, channels: 1 } }), PW, PH, show, "background")));
-  const out = await layOver(crop, realMask, scenePng, drawn, type, OUT_W / region.width, place, body);
+  const seen: { keep?: Buffer } = {};
+  const out = await layOver(crop, realMask, scenePng, drawn, type, OUT_W / region.width, place, body, seen);
+  const near = person && (await binary(await cut(sharp(person.px, { raw: { width: PW, height: PH, channels: 1 } }), PW, PH, show, "background")));
+  if (seen.keep) Object.assign(info, await forCamera(seen.keep, [near, body]));
   return dataUrl(await sharp(out, { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).jpeg({ quality: 93 }).toBuffer(), "image/jpeg");
 }

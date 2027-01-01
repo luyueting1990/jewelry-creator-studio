@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { hasVideoReference, type Brief, type JewelryType } from "@/lib/brief";
+import { cameraClip, type CameraView } from "@/lib/camera-clip";
+import { CAMERA_MOVES, aboutCamera, cameraMove, changeMove, type CameraMove } from "@/lib/camera-move";
 import { exportVideo, joinShots, type FilmPiece, type Resolution } from "@/lib/export-video";
 import { LOOKS } from "@/lib/looks";
 import { createShoot, saveShot } from "@/lib/library";
@@ -62,6 +64,8 @@ type Still = {
   mid?: { image: string; blob: Blob } | null;
   /** Its animated clip, kept so only redone stills are animated again. */
   clip?: string;
+  /** The brand's real piece is in this picture, kept as it is: what the camera needs to film it without drawing it again. */
+  camera?: CameraView;
 };
 
 /** Shrinks a still to a ~1080-wide JPEG so it fits in requests. */
@@ -81,12 +85,28 @@ async function toJpeg(dataUrl: string, width = 1080, quality = 0.9): Promise<{ u
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** motion: how the shot moves when it is filmed; the user sees and can change it next to the still. */
-type PlanShot = { prompt: string; seconds: number; motion?: string; /** Its length in the Reel, when a transformation needed a little more time. */ reel?: number };
+type PlanShot = { prompt: string; seconds: number; motion?: string; /** Who moves: only the camera (the picture stays exactly as it is) or everything, filmed by AI. Left out, the app decides. */ by?: "camera" | "film"; /** How the camera moves, when the user picked it. */ move?: CameraMove; /** Its length in the Reel, when a transformation needed a little more time. */ reel?: number };
 /** One scene of the finished video; `colorOf` is the film whose colors it must keep after a revision. */
 type CutPiece = FilmPiece & { colorOf?: { url: string; from: number; seconds: number } };
 /** Everything a finished video was cut from. The rest of a video stays exactly the same when one part of it is revised. */
 type Cut = { files: Map<string, Blob>; pieces: CutPiece[]; moves: MovePoint[][]; vibe: PickedVibe | null; shots: PlanShot[]; stills: Still[] };
 type Plan = { concept: string; shots: PlanShot[]; /** Shots timed by the user's own prompt: cut to exactly these lengths. */ exact?: boolean };
+
+/** The name of a clip in which only the camera moves. */
+const CAMERA = "camera-";
+
+/**
+ * Whether only the camera moves in a scene. Filming draws everything again, the jewelry too, so a picture with the real
+ * piece is not filmed unless the user asks for it. A transformation, or a scene that goes on in the frame of another, needs filming.
+ */
+function byCamera(i: number, shots: PlanShot[], list: Still[]): boolean {
+  const x = shots[i];
+  if (findChange(x.prompt)) return false;
+  return x.by ? x.by === "camera" : Boolean(list[i]?.camera) && framePartner(shots.map((q) => plainText(q.prompt)), i) < 0;
+}
+
+/** How the camera moves in a scene: as the user picked, or as the scene's own text says. */
+const moveOf = (x: PlanShot): CameraMove => x.move ?? cameraMove(`${plainText(x.prompt)} ${plainText(x.motion ?? "")}`);
 
 const IDEAS = ["Slower push-in", "More sparkle on the jewelry", "Warmer golden light", "Model turns her head slowly"];
 
@@ -361,7 +381,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
   /** The user changed one shot's picture text or movement. A changed movement means that shot is filmed again. */
   function editShot(i: number, change: Partial<PlanShot>) {
     setPlan((p) => p && { ...p, shots: p.shots.map((x, j) => (j === i ? { ...x, ...change } : x)) });
-    if (change.motion !== undefined) setStills((all) => all && all.map((s, j) => (j === i ? { ...s, clip: undefined } : s)));
+    if (change.motion !== undefined || change.by || change.move) setStills((all) => all && all.map((s, j) => (j === i ? { ...s, clip: undefined } : s)));
   }
 
   /** The text of every scene as it will be used: the plan once it exists, otherwise the Reel prompt being written. */
@@ -480,7 +500,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       const cube = await vibeCube(pieces.map((p) => ({ video: files.get(p.url)!, from: p.from ?? 0, seconds: p.seconds })));
       const blob = await joinShots(
         pieces.map(({ url, from, seconds: s, cube: own, nudge }) => ({ url: urls.get(url)!, from, seconds: s, cube: own, nudge })),
-        { moves, cube, onProgress: (p) => setCutting(`${says} ${Math.round(p * 100)}%`) },
+        // Camera moves are made from the full picture; a film from the AI is 720 pixels wide.
+        { moves, cube, size: pieces.every((p) => p.url.startsWith(CAMERA)) ? [1080, 1920] : undefined, onProgress: (p) => setCutting(`${says} ${Math.round(p * 100)}%`) },
       );
       return blob;
     } finally {
@@ -543,7 +564,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     const json = await res.json();
     if (!res.ok) throw new Error(json.error);
     const jpg = await toJpeg(json.image);
-    return { still: { image: jpg.url, blob: jpg.blob, warning: json.warning ?? "", busy: false }, pass: json.pass || currentPass };
+    return { still: { image: jpg.url, blob: jpg.blob, warning: json.warning ?? "", busy: false, camera: json.exact ? { front: json.front, at: json.at } : undefined }, pass: json.pass || currentPass };
   }
 
   /** Saves the Reel and its stills to My shoots (signed-in users; quietly skipped otherwise). */
@@ -835,7 +856,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     setError("");
     setDownload(null);
     const names = wanted.map((i) => i + 1).join(" and ");
-    const says = old ? `Filming only scene ${names} again… a few minutes, keep this page open` : "Filming your whole video in one go… about 4 minutes, keep this page open";
+    const says = wanted.every((i) => byCamera(i, scenes, pictured)) ? "Moving the camera over your pictures… about a minute, keep this page open" : old ? `Filming only scene ${names} again… a few minutes, keep this page open` : "Filming your whole video in one go… about 4 minutes, keep this page open";
     setCutting(says);
     try {
       let list = pictured;
@@ -903,12 +924,24 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         pieces[i] = { ...piece, colorOf };
       };
 
-      const revising = versions.some((v) => v.length && !v.recolored);
-      const first = await film(wanted, fixes, { revise: revising, part: Boolean(old) });
-      files.set(first.name, first.blob);
-      wanted.forEach((i, k) => place(i, first.pieces[k]));
-      let serious = first.serious;
-      if (serious.length && first.retry) {
+      // Scenes in which only the camera moves are made here, from the picture itself: nothing is drawn again, and it costs nothing.
+      const still = wanted.filter((i) => byCamera(i, scenes, list)), filming = wanted.filter((i) => !still.includes(i));
+      for (const i of still) {
+        const seconds = scenes[i].seconds, name = `${CAMERA}${i}-${Date.now()}`;
+        const clip = await cameraClip(list[i].image!, list[i].camera ?? {}, { move: moveOf(scenes[i]), seconds, seed: i + 1, onProgress: (p) => setCutting(`Moving the camera over scene ${i + 1}… ${Math.round(p * 100)}%`) });
+        files.set(name, clip);
+        const piece: CutPiece = { url: name, from: 0, seconds };
+        if (!pieces[i] || pieces[i].url.startsWith(CAMERA)) pieces[i] = piece;
+        else place(i, piece);
+      }
+      if (filming.length) setCutting(says);
+
+      const revising = versions.some((v) => v.length && !v.recolored && !v.cut?.pieces.every((p) => p.url.startsWith(CAMERA)));
+      const first = filming.length ? await film(filming, fixes, { revise: revising, part: Boolean(old) || still.length > 0 }) : null;
+      if (first) files.set(first.name, first.blob);
+      filming.forEach((i, k) => place(i, first!.pieces[k]));
+      let serious = first?.serious ?? [];
+      if (first && serious.length && first.retry) {
         // Only the scenes that are wrong are filmed again; the good ones stay.
         const bad = [...new Set(serious.map((p) => p.shot - 1))].sort((a, b) => a - b);
         setCutting(`The check found a problem in scene ${bad.map((i) => i + 1).join(" and ")} (${serious[0].what.slice(0, 80)}). Filming only that again, on us…`);
@@ -927,7 +960,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         }
       }
 
-      setCutting("Joining it so nobody sees where one film ends and the next begins…");
+      if (filming.length) setCutting("Joining it so nobody sees where one film ends and the next begins…");
       for (const [i, p] of pieces.entries()) {
         if (p.colorOf && !p.cube && files.has(p.colorOf.url)) {
           const [mine, theirs] = await Promise.all([readColors([{ video: files.get(p.url)!, from: p.from ?? 0, seconds: p.seconds }]), readColors([{ video: files.get(p.colorOf.url)!, from: p.colorOf.from, seconds: p.colorOf.seconds }])]);
@@ -985,6 +1018,8 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
 
   /** What filming these scenes again costs: 1 shoot a scene, or the price of a new video for all of it. */
   const fixPrice = (parts: number[]) => refilmShoots(parts.length, Boolean(cut) && parts.length >= cut!.shots.length);
+  /** A remark about the camera, for scenes in which only the camera moves: nothing is filmed for it. */
+  const freeFix = Boolean(cut && revision.trim() && aboutCamera(revision) && (saidParts.length ? saidParts : cut.shots.map((_, i) => i)).every((i) => byCamera(i, cut.shots, cut.stills)));
 
   /** The user says what to change, and which part if they want: only that part is filmed again. */
   async function revisePart() {
@@ -1005,7 +1040,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
     }
     if (!parts.length) parts = cut.shots.map((_, i) => i);
     // The button said 1 shoot. When the app finds that more scenes are needed, the user sees the new price and decides.
-    if (!saidParts.length && !owner && fixPrice(parts) > 1) {
+    if (!saidParts.length && !owner && !freeFix && fixPrice(parts) > 1) {
       setPicked(parts);
       setAskPrice(true);
       setCutting("");
@@ -1021,14 +1056,28 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
         pictures = [...new Set([...pictures, i])];
       }
     }
+    // Only the camera moves in some of these scenes. A remark about the camera changes that move, for free; a new picture keeps
+    // it; anything else (she should turn her head) can only be filmed.
+    shots = shots.map((x, k) => {
+      if (!parts.includes(k) || !byCamera(k, cut.shots, cut.stills)) return x;
+      if (aboutCamera(note)) return { ...x, by: "camera", move: changeMove(moveOf(x), note) };
+      return pictures.includes(k) ? x : { ...x, by: "film", motion: [x.motion, withoutPart(note)].filter(Boolean).join(" ").slice(0, MAX_MOTION) };
+    });
     // What is wrong with one scene of this video is not a lesson for the next one; a general remark is.
-    if ((!saidParts.length || askPrice) && shots === cut.shots) setNotes(saveNotes(addNote(notes, note)));
+    if ((!saidParts.length || askPrice) && shots.every((x, k) => x === cut.shots[k])) setNotes(saveNotes(addNote(notes, note)));
     await filmInOne([withoutPart(note)], { of: cut, only: parts, shots, pictures });
   }
 
   async function animate() {
     if (plan?.exact) return void filmInOne([]);
     if (!plan || !stills || stills.some((s) => !s.image)) return;
+    let queue: Promise<unknown> = Promise.resolve();
+    /** The browser's video tool makes one clip at a time. */
+    const oneByOne = <T,>(make: () => Promise<T>): Promise<T> => {
+      const next = queue.then(make);
+      queue = next.catch(() => {});
+      return next;
+    };
     setError("");
     setDownload(null);
     setCutting("Bringing each shot to life… about 2 minutes, keep this page open");
@@ -1037,6 +1086,10 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
       const urls = await Promise.all(
         stills.map(async (s, i) => {
           if (s.clip) return s.clip;
+          if (byCamera(i, plan.shots, stills)) {
+            const total = plan.shots.reduce((n, x) => n + x.seconds, 0) || seconds;
+            return URL.createObjectURL(await oneByOne(() => cameraClip(s.image!, s.camera ?? {}, { move: moveOf(plan.shots[i]), seconds: Math.min(5, Math.max(0.5, (plan.shots[i].seconds * seconds) / total)), seed: i + 1, size: [720, 1280] })));
+          }
           const res = await fetch("/api/video/clip", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1461,7 +1514,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                           {writingMotion ? "Writing…" : "Suggest again (free)"}
                         </button>
                       </div>
-                      <p className="mt-1 text-xs text-stone-600">Each scene is filmed from this text. Change anything you like; the app only adds natural speed, a real-photo look, and that your jewelry must stay exactly the same.</p>
+                      <p className="mt-1 text-xs text-stone-600">Pictures with your real piece aren’t filmed by AI, because filming draws everything again: only the camera moves. Want her to move too? Choose “Film it with AI” and write how.</p>
                       <ol className="mt-3 space-y-4">
                         {plan.shots.map((x, i) => (
                           <li key={i} className="text-sm">
@@ -1493,21 +1546,71 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                                 </button>
                               </div>
                             )}
-                            <div className="mt-2">
-                              <label htmlFor={`motion-${i}`} className="text-xs text-stone-600">
-                                Movement
-                              </label>
-                              <textarea
-                                id={`motion-${i}`}
-                                value={x.motion ?? ""}
-                                onChange={(e) => editShot(i, { motion: e.target.value })}
-                                disabled={Boolean(cutting)}
-                                placeholder={writingMotion ? "Writing how this scene moves…" : "What moves, from start to end"}
-                                maxLength={MAX_MOTION}
-                                rows={3}
-                                className="mt-0.5 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-black disabled:text-stone-500"
-                              />
-                            </div>
+                            {!findChange(x.prompt) && (
+                              <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label={`What moves in scene ${i + 1}`}>
+                                {(
+                                  [
+                                    ["camera", "Only the camera moves (free)"],
+                                    ["film", "Film it with AI"],
+                                  ] as const
+                                ).map(([by, label]) => {
+                                  const on = byCamera(i, plan.shots, stills) === (by === "camera");
+                                  return (
+                                    <button
+                                      key={by}
+                                      type="button"
+                                      role="radio"
+                                      aria-checked={on}
+                                      onClick={() => editShot(i, { by })}
+                                      disabled={Boolean(cutting)}
+                                      className={`rounded-full border px-3 py-1 text-xs disabled:opacity-50 ${on ? "border-black bg-black text-white" : "border-stone-300 bg-white"}`}
+                                    >
+                                      {label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            {byCamera(i, plan.shots, stills) ? (
+                              <div className="mt-2">
+                                <p className="text-xs text-stone-600">Your jewelry stays exactly as in the picture: nothing is drawn again, so nobody in the picture moves.</p>
+                                <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label={`How the camera moves in scene ${i + 1}`}>
+                                  {CAMERA_MOVES.map(({ kind, label }) => {
+                                    const on = moveOf(x).kind === kind;
+                                    return (
+                                      <button
+                                        key={kind}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={on}
+                                        onClick={() => editShot(i, { move: { kind, speed: 1 } })}
+                                        disabled={Boolean(cutting)}
+                                        className={`rounded-full border px-3 py-1 text-xs disabled:opacity-50 ${on ? "border-black bg-stone-100 font-medium" : "border-stone-300 bg-white"}`}
+                                      >
+                                        {label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="mt-2">
+                                {stills[i]?.camera && <p className="mb-1 text-xs text-amber-700">Filming draws the scene again, so small details of your jewelry can change. Compare them before you post.</p>}
+                                <label htmlFor={`motion-${i}`} className="text-xs text-stone-600">
+                                  Movement
+                                </label>
+                                <textarea
+                                  id={`motion-${i}`}
+                                  value={x.motion ?? ""}
+                                  onChange={(e) => editShot(i, { motion: e.target.value })}
+                                  disabled={Boolean(cutting)}
+                                  placeholder={writingMotion ? "Writing how this scene moves…" : "What moves, from start to end"}
+                                  maxLength={MAX_MOTION}
+                                  rows={3}
+                                  className="mt-0.5 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-black disabled:text-stone-500"
+                                />
+                              </div>
+                            )}
                           </li>
                         ))}
                       </ol>
@@ -1637,7 +1740,7 @@ export function VideoStudio({ shot, directForm, brief, storyline, trendName, mus
                     disabled={!revision.trim() || Boolean(cutting) || !cut}
                     className="shrink-0 rounded-full bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
                   >
-                    {cutting ? "Working…" : `Fix it (${shoots(fixPrice(saidParts))})`}
+                    {cutting ? "Working…" : freeFix ? "Fix it (free)" : `Fix it (${shoots(fixPrice(saidParts))})`}
                   </button>
                 </div>
                 {cut && cut.shots.length > 1 && (

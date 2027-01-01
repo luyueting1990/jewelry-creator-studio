@@ -65,6 +65,29 @@ export async function exportVideo(
   }
 }
 
+/** Turns pictures (JPEG, one a frame) into a clip that is cut like any filmed one. */
+export async function encodeFrames(count: number, fps: number, frame: (k: number) => Promise<Uint8Array>, onProgress?: (p: number) => void): Promise<Blob> {
+  const ff = await ffmpeg();
+  const name = (k: number) => `cam${String(k).padStart(4, "0")}.jpg`;
+  const progress = ({ progress: p }: { progress: number }) => onProgress?.(0.7 + 0.3 * Math.min(1, Math.max(0, p)));
+  let made = 0;
+  try {
+    for (; made < count; made++) {
+      await ff.writeFile(name(made), await frame(made));
+      onProgress?.((0.7 * (made + 1)) / count);
+      await new Promise((r) => setTimeout(r)); // lets the page show the progress
+    }
+    ff.on("progress", progress);
+    const code = await ff.exec(["-framerate", String(fps), "-i", "cam%04d.jpg", "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-pix_fmt", "yuv420p", "camera.mp4"]);
+    if (code !== 0) throw new Error("The camera move couldn't be made into a video");
+    return new Blob([new Uint8Array((await ff.readFile("camera.mp4")) as Uint8Array)], { type: "video/mp4" });
+  } finally {
+    ff.off("progress", progress);
+    for (let k = 0; k < made; k++) await ff.deleteFile(name(k)).catch(() => {});
+    await ff.deleteFile("camera.mp4").catch(() => {});
+  }
+}
+
 /** One shot of the finished video: `seconds` of the clip at `url`, starting at `from` (0 when left out). */
 export type FilmPiece = { url: string; seconds: number; from?: number; /** Color table (.cube text) for this piece only. */ cube?: string; nudge?: { x: number; y: number } };
 

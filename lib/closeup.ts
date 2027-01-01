@@ -1,5 +1,6 @@
 import sharp, { type Sharp } from "sharp";
 import type { JewelryType } from "./brief";
+import { grow, matte, parts, patchFill, threads } from "./blend";
 import { dataUrlToPart, generateImage } from "./gemini";
 
 /**
@@ -130,43 +131,54 @@ async function mark(image: Buffer, type: JewelryType, w: number, h: number): Pro
 }
 
 const gray = (px: Buffer) => sharp(px, { raw: { width: OUT_W, height: OUT_H, channels: 1 } });
-/** Softens a mask; `grow` makes it bigger by about that many pixels first. */
-async function soft(px: Buffer, grow: number, blur: number): Promise<Buffer> {
-  const big = grow ? await gray(px).blur(grow).threshold(24).extractChannel(0).raw().toBuffer() : px;
-  return blur ? gray(big).blur(blur).extractChannel(0).raw().toBuffer() : big;
-}
-
 type Fit = { scale: number; dx: number; dy: number };
 
-/** How to scale and move the real piece (mask a) so it covers the redrawn one (mask b). Both are OUT_W × OUT_H. */
+/**
+ * How to scale and move the real piece (mask a) so it covers the redrawn one (mask b). Both are OUT_W × OUT_H.
+ * Thin wires and threads hardly overlap until they are almost in place, so it starts with blurred shapes, then sharp ones.
+ */
 async function fitOver(a: Buffer, aBox: Box, b: Buffer, bBox: Box): Promise<Fit> {
   const q = 4, w = OUT_W / q, h = OUT_H / q;
-  const small = async (px: Buffer) => gray(px).resize(w, h, { fit: "fill" }).blur(1).extractChannel(0).raw().toBuffer();
-  const [A, B] = [await small(a), await small(b)];
-  const pts: [number, number, number][] = [];
-  let sumA = 0, sumB = 0;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = A[y * w + x]; if (v > 8) { pts.push([x, y, v]); sumA += v; } sumB += B[y * w + x]; }
   const cx = (aBox.x0 + aBox.x1) / 2 / q, cy = (aBox.y0 + aBox.y1) / 2 / q;
-  const tx = (bBox.x0 + bBox.x1) / 2 / q, ty = (bBox.y0 + bBox.y1) / 2 / q;
-  const start = Math.sqrt(((bBox.x1 - bBox.x0 + 1) * (bBox.y1 - bBox.y0 + 1)) / ((aBox.x1 - aBox.x0 + 1) * (aBox.y1 - aBox.y0 + 1)));
-  const score = (s: number, mx: number, my: number) => {
-    let hit = 0;
-    for (const [x, y, v] of pts) {
-      const X = Math.round(mx + (x - cx) * s), Y = Math.round(my + (y - cy) * s);
-      if (X >= 0 && Y >= 0 && X < w && Y < h) hit += Math.min(v, B[Y * w + X]);
-    }
-    hit *= s * s;
-    return hit / (sumA * s * s + sumB - hit);
+  const long = Math.max(bBox.x1 - bBox.x0, bBox.y1 - bBox.y0) / q;
+  let best = {
+    s: Math.sqrt(((bBox.x1 - bBox.x0 + 1) * (bBox.y1 - bBox.y0 + 1)) / ((aBox.x1 - aBox.x0 + 1) * (aBox.y1 - aBox.y0 + 1))),
+    x: (bBox.x0 + bBox.x1) / 2 / q,
+    y: (bBox.y0 + bBox.y1) / 2 / q,
+    v: 0,
   };
-  let best = { s: start, x: tx, y: ty, v: score(start, tx, ty) };
-  for (const [ds, dm] of [[0.06, 4], [0.03, 2], [0.015, 1], [0.008, 0.5], [0.004, 0.25]]) {
-    for (let moved = true, n = 0; moved && n < 12; n++) {
-      moved = false;
-      const from = best;
-      for (const s of [-ds, 0, ds]) for (const x of [-dm, 0, dm]) for (const y of [-dm, 0, dm]) {
-        const t = { s: from.s * (1 + s), x: from.x + x, y: from.y + y };
-        const v = score(t.s, t.x, t.y);
-        if (v > best.v + 1e-6) { best = { ...t, v }; moved = true; }
+  const start = best.s;
+  for (const [blur, steps] of [
+    [Math.max(2, long * 0.06), [[0.06, 4], [0.03, 2], [0.015, 1]]],
+    [Math.max(1, long * 0.02), [[0.03, 2], [0.015, 1], [0.008, 0.5]]],
+    [0.8, [[0.015, 1], [0.008, 0.5], [0.004, 0.25]]],
+  ] as [number, [number, number][]][]) {
+    const small = async (px: Buffer, size: number) => {
+      const raw = await gray(px).resize(w, h, { fit: "fill" }).extractChannel(0).raw().toBuffer();
+      return sharp(raw, { raw: { width: w, height: h, channels: 1 } }).blur(Math.max(0.5, size)).extractChannel(0).raw().toBuffer();
+    };
+    const [A, B] = [await small(a, blur / start), await small(b, blur)];
+    const pts: [number, number, number][] = [];
+    let aa = 0, bb = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = A[y * w + x]; if (v > 1) { pts.push([x, y, v]); aa += v * v; } bb += B[y * w + x] ** 2; }
+    const score = (s: number, mx: number, my: number) => {
+      let hit = 0;
+      for (const [x, y, v] of pts) {
+        const X = Math.round(mx + (x - cx) * s), Y = Math.round(my + (y - cy) * s);
+        if (X >= 0 && Y >= 0 && X < w && Y < h) hit += v * B[Y * w + X];
+      }
+      return (hit * s) / Math.sqrt(aa * bb); // how alike the two shapes are, whatever their size
+    };
+    best.v = score(best.s, best.x, best.y);
+    for (const [ds, dm] of steps) {
+      for (let moved = true, n = 0; moved && n < 12; n++) {
+        moved = false;
+        const from = best;
+        for (const s of [-ds, 0, ds]) for (const x of [-dm, 0, dm]) for (const y of [-dm, 0, dm]) {
+          const t = { s: from.s * (1 + s), x: from.x + x, y: from.y + y };
+          const v = score(t.s, t.x, t.y);
+          if (v > best.v + 1e-6) { best = { ...t, v }; moved = true; }
+        }
       }
     }
   }
@@ -192,11 +204,46 @@ async function moveBy(image: Buffer, channels: 1 | 3, f: Fit): Promise<Buffer> {
 }
 
 /** A 0/255 mask from a cut-out picture of OUT_W × OUT_H. */
-const binary = (png: Buffer) => sharp(png).greyscale().threshold(128).extractChannel(0).raw().toBuffer();
+async function binary(png: Buffer): Promise<Buffer> {
+  const px = await sharp(png).greyscale().threshold(128).extractChannel(0).raw().toBuffer();
+  const all = parts(px, OUT_W, OUT_H), n = all.reduce((t, p) => t + p.px.length, 0);
+  for (const p of all) if (p.px.length < n * 0.001 + 4) for (const i of p.px) px[i] = 0; // stray specks
+  return px;
+}
 
 /** An earring hangs under the ear, so the window leaves room above it. */
 const aroundOf = (type: JewelryType, b: Box, h: number): Box =>
   type === "earring" ? { ...b, y0: Math.max(0, b.y0 - Math.max((b.y1 - b.y0) * 0.9, h * 0.1)) } : b;
+
+/** The middle of the top of a piece: where an earring goes through the ear. */
+function topOf(mask: Buffer, b: Box): { x: number; y: number } {
+  let x = 0, n = 0;
+  for (let y = b.y0; y <= b.y0 + (b.y1 - b.y0) * 0.06; y++) for (let X = b.x0; X <= b.x1; X++) if (mask[y * OUT_W + X] > 127) { x += X; n++; }
+  return { x: n ? x / n : (b.x0 + b.x1) / 2, y: b.y0 };
+}
+
+/**
+ * A front-and-back earring has a part that hangs from behind the earlobe. The new ear has another shape, so that part is
+ * moved up by a few pixels until it reaches the new lobe, and what would lie on top of the lobe is hidden behind it.
+ */
+function tuckBehindEar(color: Buffer, alpha: Buffer, mask: Buffer, drawn: Buffer, size: number) {
+  const big = (m: Buffer) => { const all = parts(m, OUT_W, OUT_H), n = all.reduce((t, p) => t + p.px.length, 0); return all.filter((p) => p.px.length > n * 0.12).sort((a, b) => a.top - b.top); };
+  const mine = big(mask), theirs = big(drawn);
+  if (mine.length !== 2 || theirs.length !== 2) return;
+  const part = mine[1], lobe = theirs[1].top;
+  const up = Math.round(Math.max(0, Math.min(size * 0.07, part.top - lobe + 3)));
+  // The part with the soft pixels right next to it.
+  const near = new Uint8Array(N);
+  part.px.forEach((i) => (near[i] = 255));
+  const all = grow(near, OUT_W, OUT_H, 3);
+  for (let i = 0; i < N; i++) {
+    const from = i + up * OUT_W;
+    const was = all[i] > 127, now = from < N && all[from] > 127;
+    if (!was && !now) continue;
+    alpha[i] = now && ((i / OUT_W) | 0) >= lobe ? alpha[from] : 0;
+    if (now) for (let c = 0; c < 3; c++) color[i * 3 + c] = color[from * 3 + c];
+  }
+}
 
 /**
  * Lays the real piece from the photo over the one the AI drew, and covers what sticks out of it.
@@ -207,37 +254,37 @@ export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buff
   if (!realBox || !drawnBox) throw new Error(`Couldn't find the ${type}`);
   const fit = await fitOver(realMask, realBox, drawn, drawnBox);
   if (fit.scale < 0.2 || fit.scale > 2.5) throw new Error(`The new picture shows the ${type} at another size (${fit.scale.toFixed(2)})`);
-  const mask = await moveBy(realMask, 1, fit);
-  const photoPx = await moveBy(await sharp(photoPng).removeAlpha().raw().toBuffer(), 3, fit);
-  const near = await soft(mask, 6, 0);
-  let over = 0, size = 0;
-  for (let i = 0; i < N; i++) if (drawn[i] > 127) { size++; if (!near[i]) over++; }
-  if (over > size * 0.15) throw new Error(`The real ${type} doesn't line up with the new picture (${Math.round((over / size) * 100)}% sticks out)`);
-
-  // What sticks out of the redrawn piece is painted over with what is right next to it (skin, hair, street), from the
-  // outside in, so no edge of the AI's version is left around the real one.
-  const out = await sharp(scenePng).removeAlpha().raw().toBuffer();
-  const gone = await soft(drawn, 5, 0);
-  let edge: number[] = [];
-  const known = Buffer.alloc(N, 1);
-  for (let i = 0; i < N; i++) if (gone[i]) known[i] = 0;
-  const around = [-1, 1, -OUT_W, OUT_W, -OUT_W - 1, -OUT_W + 1, OUT_W - 1, OUT_W + 1];
-  const open = (i: number) => i > OUT_W && i < N - OUT_W && !known[i];
-  for (let i = 0; i < N; i++) if (open(i) && around.some((o) => known[i + o])) edge.push(i);
-  while (edge.length) {
-    const colors = edge.map((i) => {
-      const sum = [0, 0, 0];
-      let n = 0;
-      for (const o of around) if (known[i + o]) { n++; for (let c = 0; c < 3; c++) sum[c] += out[(i + o) * 3 + c]; }
-      return sum.map((v) => v / n);
-    });
-    edge.forEach((i, j) => { for (let c = 0; c < 3; c++) out[i * 3 + c] = Math.round(colors[j][c]); known[i] = 1; });
-    edge = [...new Set(edge.flatMap((i) => around.map((o) => i + o).filter(open)))];
+  const size = Math.max(drawnBox.y1 - drawnBox.y0, drawnBox.x1 - drawnBox.x0) + 1;
+  if (type === "earring") {
+    // It hangs from the ear: where the two shapes differ a little, the top must still be exactly at the piercing.
+    const [a, b] = [topOf(realMask, realBox), topOf(drawn, drawnBox)];
+    const dx = b.x - (a.x * fit.scale + fit.dx), dy = b.y - (a.y * fit.scale + fit.dy);
+    if (Math.hypot(dx, dy) < size * 0.1) { fit.dx += dx; fit.dy += dy; }
   }
-  const keep = await soft(mask, 0, 1);
+  const mask = await moveBy(realMask, 1, fit);
+  // The AI's version is taken out completely, so the two only have to hang in the same place at about the same size.
+  const near = grow(mask, OUT_W, OUT_H, Math.max(6, Math.round(size * 0.07)));
+  let over = 0, all = 0;
+  for (let i = 0; i < N; i++) if (drawn[i] > 127) { all++; if (near[i] < 128) over++; }
+  if (over > all * 0.15) throw new Error(`The real ${type} doesn't line up with the new picture (${Math.round((over / all) * 100)}% sticks out)`);
+
+  // The real piece without the skin that came along at its edge, moved to its place.
+  const photoRaw = await sharp(photoPng).removeAlpha().raw().toBuffer();
+  const { alpha, color } = matte(photoRaw, threads(photoRaw, realMask, OUT_W, OUT_H), OUT_W, OUT_H);
+  const real = await moveBy(Buffer.from(color), 3, fit);
+  const keep = await moveBy(Buffer.from(alpha), 1, fit);
+  if (type === "earring") tuckBehindEar(real, keep, mask, drawn, size);
+
+  // The AI's version goes away: hair continues as hair and skin as skin.
+  const scene = await sharp(scenePng).removeAlpha().raw().toBuffer();
+  const out = Buffer.from(patchFill(scene, grow(threads(scene, drawn, OUT_W, OUT_H), OUT_W, OUT_H, 4), OUT_W, OUT_H));
+
+  // A soft shadow where the piece touches, then the piece itself.
+  const shade = await gray(keep).blur(Math.max(3, size * 0.018)).extractChannel(0).raw().toBuffer();
+  const drop = Math.round(size * 0.012) + 1;
   for (let i = 0; i < N; i++) {
-    const k = keep[i] / 255;
-    if (k) for (let c = 0; c < 3; c++) out[i * 3 + c] = Math.round(photoPx[i * 3 + c] * k + out[i * 3 + c] * (1 - k));
+    const s = i >= drop * OUT_W ? shade[i - drop * OUT_W] / 255 : 0, k = keep[i] / 255;
+    if (s || k) for (let c = 0; c < 3; c++) out[i * 3 + c] = Math.round(real[i * 3 + c] * k + out[i * 3 + c] * (1 - 0.45 * s) * (1 - k));
   }
   return out;
 }
@@ -283,7 +330,7 @@ One ${type} only, no other jewelry. A real, photorealistic photo with natural sk
   const found = await mark(paintedPng, type, PW, PH);
   if (!found) throw new Error(`The new picture has no ${type} to replace`);
   const d = found.box, dh = d.y1 - d.y0 + 1, dw = d.x1 - d.x0 + 1;
-  const show = frameAround(PW, PH, aroundOf(type, d, PH), d, Math.max(PH * 0.5, dh * 3.6, dw * 3.2));
+  const show = frameAround(PW, PH, aroundOf(type, d, PH), d, Math.max(PH * 0.4, dh * 3.4, dw * 3));
   const scenePng = await cut(sharp(paintedPng), PW, PH, show, "copy");
   const drawn = await binary(await cut(sharp(found.px, { raw: { width: PW, height: PH, channels: 1 } }), PW, PH, show, "background"));
 

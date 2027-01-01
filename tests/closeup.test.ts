@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 
+vi.setConfig({ testTimeout: 30_000 }); // real picture work on full-size pictures
+
 const ai = vi.hoisted(() => ({ paint: async (crop: Buffer): Promise<string> => crop.toString("base64"), prompt: "" }));
 vi.mock("../lib/gemini", async (real) => ({
   ...(await real<typeof import("../lib/gemini")>()),

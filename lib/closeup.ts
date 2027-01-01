@@ -170,9 +170,9 @@ async function fitOver(a: Buffer, aRgb: Buffer, b: Buffer, bRgb: Buffer, maxTurn
   };
   // Both pieces go on a small grid of G × G points: rough first, for every way it can be turned, then finer.
   // x and y count in parts of the piece's size, so they stay right when the grid changes.
-  let best = { s: 1, t: 0, x: 0, y: 0, v: -1 };
+  let few: { s: number; t: number; x: number; y: number; v: number }[] = [];
   for (const [G, blur, turns, steps] of [
-    [48, 1.9, true, [[0.05, 8, 0.12], [0.025, 4, 0.06]]],
+    [64, 1.4, true, [[0.05, 6, 0.1], [0.025, 3, 0.05]]],
     [128, 1.8, false, [[0.025, 4, 0.06], [0.012, 2, 0.03]]],
     [128, 0.8, false, [[0.012, 2, 0.03], [0.006, 1, 0.015], [0.003, 0.5, 0.0075]]],
   ] as [number, number, boolean, [number, number, number][]][]) {
@@ -199,7 +199,7 @@ async function fitOver(a: Buffer, aRgb: Buffer, b: Buffer, bRgb: Buffer, maxTurn
       // What hangs, hangs: such a piece only turns when that is clearly a better match.
       return (s * (shape / (ma * mb) + 0.5 * (color / (ca * cb)))) / 1.5 - (maxTurn < 90 ? 0.003 * Math.abs(t) : 0);
     };
-    const climb = (from: typeof best, list: [number, number, number][]) => {
+    const climb = (from: (typeof few)[number], list: [number, number, number][]) => {
       let top = { ...from, v: score(from.s, from.t, from.x, from.y) };
       for (const [ds, dt, dm] of list) for (let moved = true, n = 0; moved && n < 12; n++) {
         moved = false;
@@ -215,9 +215,15 @@ async function fitOver(a: Buffer, aRgb: Buffer, b: Buffer, bRgb: Buffer, maxTurn
     };
     if (turns) {
       const tries: number[] = maxTurn >= 180 ? Array.from({ length: 24 }, (_, i) => i * 15 - 180) : [0];
-      best = tries.map((t) => climb({ s: 1, t, x: 0, y: 0, v: 0 }, steps)).reduce((p, q) => (q.v > p.v ? q : p));
-    } else best = climb(best, steps);
+      const ways = tries.map((t) => climb({ s: 1, t, x: 0, y: 0, v: 0 }, steps)).sort((p, q) => q.v - p.v);
+      // A round piece looks a little alike in many ways: keep the best few that really differ, and look closer.
+      for (const w of ways) if (few.length < 4 && few.every((f) => Math.abs(((w.t - f.t + 540) % 360) - 180) > 12)) few.push(w);
+    } else {
+      few = few.map((f) => climb(f, steps));
+      few = [few.reduce((p, q) => (q.v > p.v ? q : p))];
+    }
   }
+  const best = few[0];
   return { scale: best.s * start, turn: (best.t * Math.PI) / 180, cx: A.x, cy: A.y, tx: B.x + best.x * B.r, ty: B.y + best.y * B.r, score: best.v };
 }
 

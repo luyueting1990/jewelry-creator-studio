@@ -12,7 +12,7 @@ vi.mock("../lib/gemini", async (real) => ({
     return ai.paint(Buffer.from(photo.inline_data.data, "base64"));
   },
 }));
-import { closeUpFromWornPhoto, frameAround } from "../lib/closeup";
+import { closeUpFromWornPhoto, frameAround, layOver } from "../lib/closeup";
 import { heldOrLying } from "../lib/worn";
 import type { JewelryType } from "../lib/brief";
 
@@ -86,6 +86,19 @@ describe("close-ups with the real piece", () => {
     expect(r.old).toBeLessThan(0.05); // the old photo is gone
     expect(r.calls.every((u) => u.includes("sam-3"))).toBe(true);
     expect(ai.prompt).toContain("a sunny street");
+  });
+
+  it("turns a round piece by its colors, all the way", async () => {
+    // A round red stone with a gold leaf on one side: its outline alone doesn't tell which way it is turned.
+    const scene = (deg: number, back: string) => svg(864, 1536, `<rect width="864" height="1536" fill="${back}"/><g transform="translate(432 768) rotate(${deg})"><circle r="150" fill="#c83040"/><path d="M -150 0 A 150 150 0 0 1 150 0 Q 0 -60 -150 0" fill="#d8b050"/></g>`);
+    const round = await sharp(await svg(864, 1536, `<rect width="864" height="1536" fill="#000"/><circle cx="432" cy="768" r="150" fill="#fff"/>`)).extractChannel(0).raw().toBuffer();
+    for (const deg of [65, -120]) {
+      const out = await layOver(await scene(0, "#c0a090"), round, await scene(deg, "#604030"), round, "ring");
+      const a = ((deg - 90) * Math.PI) / 180; // where the leaf points now
+      const at = (r: number) => { const i = (Math.round(768 + Math.sin(a) * r) * 864 + Math.round(432 + Math.cos(a) * r)) * 3; return out[i + 1]; };
+      expect(at(120), `${deg}`).toBeGreaterThan(140); // gold
+      expect(at(-120), `${deg}`).toBeLessThan(90); // red
+    }
   });
 
   it("turns a ring with the hand, and leaves an earring hanging", async () => {

@@ -3,9 +3,10 @@ import sharp from "sharp";
 
 vi.setConfig({ testTimeout: 90_000 }); // real picture work on full-size pictures
 
-const ai = vi.hoisted(() => ({ paint: async (crop: Buffer): Promise<string> => crop.toString("base64"), prompt: "" }));
+const ai = vi.hoisted(() => ({ json: async (q: string): Promise<unknown> => { void q; return null; }, paint: async (crop: Buffer): Promise<string> => crop.toString("base64"), prompt: "" }));
 vi.mock("../lib/gemini", async (real) => ({
   ...(await real<typeof import("../lib/gemini")>()),
+  generateJson: async (parts: { text?: string }[]) => ai.json(parts.map((p) => p.text ?? "").join("")),
   generateImage: async (parts: ({ text: string } | { inline_data: { data: string } })[]) => {
     ai.prompt = parts.map((p) => ("text" in p ? p.text : "")).join("\n");
     const photo = parts.find((p) => "inline_data" in p) as { inline_data: { data: string } };
@@ -86,6 +87,20 @@ describe("close-ups with the real piece", () => {
     expect(r.old).toBeLessThan(0.05); // the old photo is gone
     expect(r.calls.every((u) => u.includes("sam-3"))).toBe(true);
     expect(ai.prompt).toContain("a sunny street");
+  });
+
+  it("reads how long a necklace is, tells the AI, and stops when the new one is shorter", async () => {
+    ai.paint = painter(1, 0, 0);
+    ai.json = async (q) => (q.includes("Read its length") ? { lowest: "below the bust", lies_on: "the front of the dress" } : { same_length: true });
+    await run("necklace");
+    expect(ai.prompt).toContain("its lowest point is below the bust, lying on the front of the dress");
+    ai.json = async (q) => (q.includes("Read its length") ? { lowest: "below the bust" } : { same_length: false });
+    await expect(run("necklace")).rejects.toThrow("another length");
+    await run("ring"); // only necklaces are asked about
+    expect(ai.prompt).not.toContain("LENGTH");
+    ai.json = async () => { throw new Error("busy"); };
+    await run("necklace"); // a busy reader never blocks the picture
+    ai.json = async () => null;
   });
 
   it("turns a round piece by its colors, all the way", async () => {

@@ -219,7 +219,7 @@ export async function POST(request: Request) {
         ...(await describeHelp(helps.map((h) => h.name), helpParts)),
         fix ? `Change requested: ${fix}.` : "",
       ].filter(Boolean).join(" ");
-      const exact = await closeUpFromWornPhoto(base.inline_data, sceneText, types.data[0]).catch((e) => {
+      const exact = await closeUpFromWornPhoto(base.inline_data, sceneText, types.data[0], String(form.get("description0") ?? "").trim().slice(0, 900)).catch((e) => {
         console.error("real close-up failed:", e instanceof Error ? e.message : e);
         // Never swap in a drawn earring without saying so: stop, and let the user decide.
         throw new Error(`The app couldn't keep your real ${types.data[0]} in this close-up, so it didn't draw one. Press Redo to try again, or add your own photo for this scene under “Reuse a finished photo”.`);

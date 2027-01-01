@@ -3,6 +3,8 @@
  * Model names are read from env so they can be swapped without code changes.
  */
 
+import { LENGTH_QUESTION, lengthInWords, lengthLine } from "./necklace";
+
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL ?? "gemini-3.5-flash-lite";
@@ -97,17 +99,21 @@ export async function generateJson(parts: Part[], opts: { model?: string; temper
 
 /** Writes an exact, reproducible description of one jewelry piece from its photos. */
 export async function describePiece(type: string, photos: Part[]): Promise<string> {
+  // A necklace's length is measured on its own by the stronger model; the rest never waits long for it.
+  const necklace = type === "necklace";
+  const length = necklace ? Promise.race([generateJson([...photos, { text: LENGTH_QUESTION }], { model: VIDEO_MODEL, temperature: 0 }).then(lengthInWords), new Promise<string>((done) => setTimeout(() => done(""), 25_000).unref?.())]).catch(() => "") : "";
   const json = await call(
     TEXT_MODEL,
     [
       ...photos,
       {
-        text: `These photos show one ${type} (some may show it worn). Describe ONLY the ${type}, so an artist who cannot see the photos could reproduce it exactly. Cover: overall silhouette and what it depicts; HOW IT IS WORN, read from the worn photos (for an earring: what sits on the front of the earlobe, what goes through the piercing, what hangs from the back or below the lobe, and whether it hangs from a hook or loop or is a front-and-back design threaded through the ear; for a necklace, its LENGTH first: exactly where on the body its lowest point hangs in the worn photo, such as the base of the throat, the collarbones, the upper chest, the middle of the chest, below the bust or the waist, and whether it lies on skin or on the clothes); every element in order from the top to the bottom; material and color; finish (shiny, matte, hammered); thickness of wire or parts; size relative to the ear, finger, wrist or neck; asymmetry; anything it is NOT (for example: no stones, no chain). Plain sentences, at most 110 words. No praise, no people.`,
+        text: `These photos show one ${type} (some may show it worn). Describe ONLY the ${type}, so an artist who cannot see the photos could reproduce it exactly. Cover: overall silhouette and what it depicts; HOW IT IS WORN, read from the worn photos (for an earring: what sits on the front of the earlobe, what goes through the piercing, what hangs from the back or below the lobe, and whether it hangs from a hook or loop or is a front-and-back design threaded through the ear); every element in order from the top to the bottom; material and color; finish (shiny, matte, hammered); thickness of wire or parts; size relative to the ear, finger, wrist or neck; asymmetry; anything it is NOT (for example: no stones, no chain). ${necklace ? "Do not say how long it is or where on the body it ends. " : ""}Plain sentences, at most 110 words. No praise, no people.`,
       },
     ],
     { temperature: 0.2 },
   );
-  return (json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "").trim().slice(0, 900);
+  const words = (json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "").trim();
+  return [lengthLine(await length), words].filter(Boolean).join(" ").slice(0, 900);
 }
 
 /** Compares a generated shot's jewelry with the product photos. */

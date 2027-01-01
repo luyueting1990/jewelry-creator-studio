@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { grow, matte, patchFill, parts, threads } from "../lib/blend";
+import { evenBorders, grow, matte, patchFill, parts, threads } from "../lib/blend";
 
 const W = 160, H = 160;
 type RGB = [number, number, number];
@@ -73,5 +73,37 @@ describe("taking a real piece out of its photo", () => {
     expect(grow(m, W, H, -3)[at(51, 55)]).toBe(0);
     expect(grow(m, W, H, -3)[at(55, 55)]).toBe(255);
     expect(parts(m, W, H).map((p) => p.px.length)).toEqual([100, 1]);
+  });
+});
+
+describe("clean edges", () => {
+  const W = 200, H = 200;
+  /** A gold square on a black dress; its mark is 5 pixels too wide, like one that was enlarged. */
+  const cuff = () => {
+    const px = new Uint8Array(W * H * 3), mask = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, gold = x >= 50 && x < 150 && y >= 50 && y < 150;
+      px.set(gold ? [220, 190, 120] : [8, 8, 10], i * 3);
+      if (x >= 45 && x < 155 && y >= 45 && y < 155) mask[i] = 255;
+    }
+    return { px, mask };
+  };
+  it("leaves the rim of the old picture behind when a small piece was enlarged", () => {
+    const { px, mask } = cuff(), { alpha, color } = matte(px, mask, W, H, true, 2);
+    const at = (x: number, y: number) => y * W + x;
+    expect(alpha[at(100, 100)]).toBe(255);
+    expect(alpha[at(54, 100)]).toBeGreaterThan(200); // the gold itself is not cut off
+    expect(alpha[at(46, 100)]).toBeLessThan(40); // the dress is
+    let dark = 0;
+    for (let i = 0; i < alpha.length; i++) if (alpha[i] > 128 && color[i * 3] < 100) dark++;
+    expect(dark).toBe(0);
+  });
+  it("turns a torn border back into one line", () => {
+    const px = new Uint8Array(W * H * 3);
+    const edge = (x: number) => 100 + (x % 8 < 4 ? 6 : -6);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) px.set(y < edge(x) ? [200, 140, 110] : [110, 112, 118], (y * W + x) * 3);
+    evenBorders(px, new Uint8Array(W * H).fill(255), W, H, 15);
+    const ends = Array.from({ length: 120 }, (_, k) => { let y = 60; while (px[(y * W + k + 40) * 3] > 155) y++; return y; });
+    expect(Math.max(...ends) - Math.min(...ends)).toBeLessThan(5);
   });
 });

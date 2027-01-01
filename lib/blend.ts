@@ -157,6 +157,78 @@ export function patchFill(px: Uint8Array, mask: Uint8Array, w: number, h: number
   return out;
 }
 
+/**
+ * Moves the outline of a rough mark to the real edge in the picture (a guided filter): inside small windows the mark is
+ * explained by the picture's own colors, so the outline follows where gold ends and a dress or skin begins. 0–1.
+ */
+function toEdge(px: Uint8Array, mask: Uint8Array, w: number, h: number, r: number): Float32Array {
+  // Only the part of the picture with the piece in it.
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let i = 0; i < mask.length; i++) if (mask[i] > 127) { const x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const out = new Float32Array(w * h);
+  if (x1 < 0) return out;
+  x0 = Math.max(0, x0 - 3 * r); y0 = Math.max(0, y0 - 3 * r); x1 = Math.min(w - 1, x1 + 3 * r); y1 = Math.min(h - 1, y1 + 3 * r);
+  const W = x1 - x0 + 1, H = y1 - y0 + 1, n = W * H;
+  const mean = (src: Float32Array) => {
+    const pass = (v: Float32Array, step: number, other: number, len: number, lines: number) => {
+      const o = new Float32Array(v.length);
+      for (let l = 0; l < lines; l++) {
+        let t = 0, k = 0;
+        for (let i = -r; i < len; i++) {
+          if (i + r < len) { t += v[l * other + (i + r) * step]; k++; }
+          if (i - r - 1 >= 0) { t -= v[l * other + (i - r - 1) * step]; k--; }
+          if (i >= 0) o[l * other + i * step] = t / k;
+        }
+      }
+      return o;
+    };
+    return pass(pass(src, 1, W, W, H), W, 1, H, W);
+  };
+  const from = (f: (i: number) => number) => { const o = new Float32Array(n); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) o[y * W + x] = f((y + y0) * w + x + x0); return o; };
+  const C = [0, 1, 2].map((c) => from((i) => px[i * 3 + c] / 255)), P = from((i) => (mask[i] > 127 ? 1 : 0));
+  const times = (a: Float32Array, b: Float32Array) => a.map((v, i) => v * b[i]);
+  const mC = C.map(mean), mP = mean(P), mCP = C.map((c) => mean(times(c, P)));
+  const at = [[0, 1, 2], [1, 3, 4], [2, 4, 5]], vv = [[0, 0], [0, 1], [0, 2], [1, 1], [1, 2], [2, 2]].map(([a, b]) => mean(times(C[a], C[b])));
+  const A = [0, 1, 2].map(() => new Float32Array(n)), B = new Float32Array(n), eps = 4e-4;
+  for (let i = 0; i < n; i++) {
+    const v = (a: number, b: number) => vv[at[a][b]][i] - mC[a][i] * mC[b][i] + (a === b ? eps : 0), p = (c: number) => mCP[c][i] - mC[c][i] * mP[i];
+    const [a, b, c, d, e, f] = [v(0, 0), v(0, 1), v(0, 2), v(1, 1), v(1, 2), v(2, 2)];
+    const m = [d * f - e * e, c * e - b * f, b * e - c * d, a * f - c * c, b * c - a * e, a * d - b * b], det = a * m[0] + b * m[1] + c * m[2];
+    const q = [p(0), p(1), p(2)];
+    A[0][i] = (m[0] * q[0] + m[1] * q[1] + m[2] * q[2]) / det;
+    A[1][i] = (m[1] * q[0] + m[3] * q[1] + m[4] * q[2]) / det;
+    A[2][i] = (m[2] * q[0] + m[4] * q[1] + m[5] * q[2]) / det;
+    B[i] = mP[i] - A[0][i] * mC[0][i] - A[1][i] * mC[1][i] - A[2][i] * mC[2][i];
+  }
+  const mA = A.map(mean), mB = mean(B);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; out[(y + y0) * w + x + x0] = Math.max(0, Math.min(1, mA[0][i] * C[0][i] + mA[1][i] * C[1][i] + mA[2][i] * C[2][i] + mB[i])); }
+  return out;
+}
+
+/**
+ * Where two things meet in a filled part (a wrist and the street behind it), copied patches leave a torn border. Each
+ * pixel near such a border takes the middle color of its surroundings, which turns it back into one line.
+ */
+export function evenBorders(px: Uint8Array, filled: Uint8Array, w: number, h: number, r = 9): void {
+  const from = Uint8Array.from(px), gray = (i: number) => from[i * 3] * 0.3 + from[i * 3 + 1] * 0.59 + from[i * 3 + 2] * 0.11;
+  // Brightness and warmth: skin and a gray street can be equally bright.
+  const tone = (i: number) => gray(i) + (from[i * 3] - from[i * 3 + 2]) * 1.5;
+  for (let y = r; y < h - r; y++) for (let x = r; x < w - r; x++) {
+    const i = y * w + x;
+    if (filled[i] < 128) continue;
+    const near: [number, number][] = [];
+    for (let Y = -r; Y <= r; Y++) for (let X = -r; X <= r; X++) if (X * X + Y * Y <= r * r) { const j = i + Y * w + X; near.push([tone(j), j]); }
+    near.sort((a, b) => a[0] - b[0]);
+    const n = near.length, lo = near[(n * 0.03) | 0][0], hi = near[(n * 0.97) | 0][0], k = Math.max(0, Math.min(1, (hi - lo - 45) / 30));
+    if (!k) continue;
+    for (let c = 0; c < 3; c++) {
+      let t = 0;
+      for (let m = (n * 0.45) | 0; m < n * 0.55; m++) t += from[near[m][1] * 3 + c];
+      px[i * 3 + c] = Math.round(from[i * 3 + c] * (1 - k) + (t / (Math.ceil(n * 0.55) - ((n * 0.45) | 0))) * k);
+    }
+  }
+}
+
 /** Largest value within r pixels (a square). */
 function most(v: Float32Array, w: number, h: number, r: number): Float32Array {
   const pass = (src: Float32Array, across: boolean) => {
@@ -209,8 +281,9 @@ function unlikeAround(px: Uint8Array, wide: Uint8Array, not: Uint8Array, w: numb
  * little skin along, and edges and clear threads are a mix of both; here the skin is taken out of that mix.
  * `solid`: a ring, bracelet or necklace. Its mark fits closely, polished metal mirrors the skin, and its thin parts are
  * chain, so nothing in it is a gap, also where gold looks just like the skin. Only the shadow beside a chain is left out.
+ * `blown`: how many times the photo was enlarged. Its edge pixels, half piece and half backdrop, got wider by that much.
  */
-export function matte(px: Uint8Array, mask: Uint8Array, w: number, h: number, solid = false): { alpha: Uint8Array; color: Uint8Array } {
+export function matte(px: Uint8Array, mask: Uint8Array, w: number, h: number, solid = false, blown = 1): { alpha: Uint8Array; color: Uint8Array } {
   const wide = grow(mask, w, h, 1);
   const behind = smoothFill(px, grow(mask, w, h, 3), w, h);
   const deep = grow(mask, w, h, solid ? -3 : -8);
@@ -267,6 +340,31 @@ export function matte(px: Uint8Array, mask: Uint8Array, w: number, h: number, so
     // And no seam where the two meet.
     const joined = grow(grow(alpha, w, h, 3), w, h, -3);
     for (let i = 0; i < alpha.length; i++) if (core[i] > 127 && joined[i] > 127 && alpha[i] < 200) { alpha[i] = 255; for (let c = 0; c < 3; c++) color[i * 3 + c] = px[i * 3 + c]; }
+  }
+  if (solid && blown > 1.25) {
+    // A small piece in a big photo: its edge was enlarged into a wide rim, half piece and half old picture (the black of a
+    // dress around a gold cuff). Its broad part gets the outline the photo shows, in the color from just inside it.
+    const r = Math.round(4 * blown), rim = Math.round(1.5 * blown), broad = grow(grow(mask, w, h, -9), w, h, 9), apart = new Uint8Array(w * h);
+    for (let i = 0; i < broad.length; i++) if (mask[i] > 127 && broad[i] < 128) apart[i] = 255;
+    // What sticks out further than a tooth in the mark is a part of its own: a chain, a band, a stem. That stays as found.
+    const beside = grow(broad, w, h, 14), own = new Uint8Array(w * h);
+    for (const p of parts(apart, w, h)) if (p.px.some((i) => beside[i] < 128)) for (const i of p.px) own[i] = 255;
+    const keep = grow(own, w, h, 2), core = Uint8Array.from(mask, (v, i) => (own[i] ? 0 : v));
+    const soft = toEdge(px, core, w, h, r), sure = grow(core, w, h, -r), may = grow(core, w, h, rim), well = grow(core, w, h, -rim - 3);
+    const home = Int32Array.from(well, (v, i) => (v > 127 ? i : -1));
+    let front: number[] = [];
+    for (let i = 0; i < home.length; i++) if (home[i] >= 0) front.push(i);
+    while (front.length) {
+      const next: number[] = [];
+      for (const i of front) { const x = i % w; for (const o of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (o >= 0 && o < home.length && home[o] < 0 && may[o] > 127) { home[o] = home[i]; next.push(o); } }
+      front = next;
+    }
+    for (let i = 0; i < core.length; i++) {
+      if (keep[i] > 127 || (may[i] < 128 && !alpha[i])) continue;
+      const t = sure[i] > 127 ? 1 : home[i] < 0 ? 0 : Math.max(0, Math.min(1, (soft[i] - 0.5) / 0.35));
+      alpha[i] = Math.round(255 * t);
+      if (home[i] >= 0 && well[i] < 128) for (let c = 0; c < 3; c++) color[i * 3 + c] = px[home[i] * 3 + c];
+    }
   }
   // Single pixels that only look different by chance: at an edge they make it look rough.
   const before = Uint8Array.from(alpha);

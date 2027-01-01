@@ -1,7 +1,8 @@
 import sharp, { type Sharp } from "sharp";
 import type { JewelryType } from "./brief";
-import { grow, matte, parts, patchFill, threads } from "./blend";
-import { dataUrlToPart, generateImage, generateJson } from "./gemini";
+import { evenBorders, grow, matte, parts, patchFill, threads } from "./blend";
+import { VIDEO_MODEL, dataUrlToPart, generateImage, generateJson } from "./gemini";
+import { LENGTH_QUESTION, lengthFrom, lengthInWords, lengthLine } from "./necklace";
 
 /**
  * Close-ups that keep the brand's REAL piece (earring, ring, bracelet or necklace).
@@ -317,9 +318,9 @@ function tuckBehindEar(color: Buffer, alpha: Buffer, mask: Buffer, drawn: Buffer
 
 /**
  * Lays the real piece from the photo over the one the AI drew, and covers what sticks out of it.
- * Everything is OUT_W × OUT_H; returns raw RGB pixels. Throws when the two are not the same piece in the same pose.
+ * Everything is OUT_W × OUT_H (`blown`: how many times the photo was enlarged for that); returns raw RGB pixels. Throws when the two are not the same piece in the same pose.
  */
-export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buffer, drawn: Buffer, type: JewelryType): Promise<Buffer> {
+export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buffer, drawn: Buffer, type: JewelryType, blown = 1): Promise<Buffer> {
   const realBox = bbox(realMask, OUT_W, OUT_H, 0.0001), drawnBox = bbox(drawn, OUT_W, OUT_H, 0.0001);
   if (!realBox || !drawnBox) throw new Error(`Couldn't find the ${type}`);
   const photoRaw = await sharp(photoPng).removeAlpha().raw().toBuffer(), scene = await sharp(scenePng).removeAlpha().raw().toBuffer();
@@ -346,20 +347,25 @@ export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buff
   if (over > all * 0.15 || under > mine * 0.3) throw new Error(`The real ${type} doesn't line up with the new picture (${Math.round(Math.max(over / all, under / mine) * 100)}% sticks out)`);
 
   // The real piece without the skin that came along at its edge, moved to its place.
-  const { alpha, color } = matte(photoRaw, threads(photoRaw, realMask, OUT_W, OUT_H), OUT_W, OUT_H, type !== "earring");
+  const { alpha, color } = matte(photoRaw, threads(photoRaw, realMask, OUT_W, OUT_H), OUT_W, OUT_H, type !== "earring", blown);
   const real = await moveBy(Buffer.from(color), 3, fit);
   const keep = await moveBy(Buffer.from(alpha), 1, fit);
   if (type === "earring") tuckBehindEar(real, keep, mask, drawn, size);
 
   // The AI's version goes away: hair continues as hair and skin as skin.
-  const gone = grow(threads(scene, drawn, OUT_W, OUT_H), OUT_W, OUT_H, 4);
-  if (type === "ring" || type === "bracelet") {
+  const round = type === "ring" || type === "bracelet";
+  const gone = grow(threads(scene, drawn, OUT_W, OUT_H), OUT_W, OUT_H, round ? 6 : 4);
+  if (round) {
     // Where the band disappears behind the finger or the wrist, the mark often ends a little too early.
     const k = Math.max(4, Math.round(size * 0.05)), body = grow(grow(drawn, OUT_W, OUT_H, -k), OUT_W, OUT_H, k + 2);
     const ends = grow(Uint8Array.from(drawn, (v, i) => (v > 127 && body[i] < 128 ? 255 : 0)), OUT_W, OUT_H, k);
     for (let i = 0; i < N; i++) if (ends[i]) gone[i] = 255;
   }
   const out = Buffer.from(patchFill(scene, gone, OUT_W, OUT_H));
+  if (round) {
+    const open = grow(gone, OUT_W, OUT_H, 2).map((v, i) => (keep[i] > 250 ? 0 : v));
+    for (const r of [15, 9]) evenBorders(out, open, OUT_W, OUT_H, r);
+  }
 
   // A soft shadow where the piece touches, then the piece itself.
   const shade = await gray(keep).blur(Math.max(3, size * 0.018)).extractChannel(0).raw().toBuffer();
@@ -371,26 +377,22 @@ export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buff
   return out;
 }
 
-/** Asks the reader a question, for at most 12 seconds; null when it is busy, so a picture never waits for it. */
+/** Asks the stronger reader a question, for at most 20 seconds; null when it is busy, so a picture never waits for it. */
 async function ask<T>(pngs: Buffer[], question: string): Promise<T | null> {
-  const late = new Promise<null>((done) => setTimeout(() => done(null), 12_000).unref?.());
-  const answer = generateJson([...pngs.map((b) => dataUrlToPart(dataUrl(b, "image/png"))), { text: question }], { temperature: 0 });
+  const late = new Promise<null>((done) => setTimeout(() => done(null), 20_000).unref?.());
+  const answer = generateJson([...pngs.map((b) => dataUrlToPart(dataUrl(b, "image/png"))), { text: question }], { model: VIDEO_MODEL, temperature: 0 });
   return (await Promise.race([answer, late]).catch(() => null)) as T | null;
 }
 
-/** Where a necklace ends on the body, in words: a choker, a collarbone chain and a long pendant are different products. */
-async function readLength(photo: Buffer): Promise<string> {
-  const r = await ask<{ lowest?: string; lies_on?: string }>([photo], `This photo shows a necklace being worn. Read its length. Reply JSON {"lowest": "<where on the body its lowest point is, compared with the throat, collarbones, armpits, bust and waist, at most 15 words>", "lies_on": "<what is right behind the lowest point: bare skin, or which part of the clothes, at most 8 words>"}.`);
-  const clean = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 140) : "");
-  const lowest = clean(r?.lowest), on = clean(r?.lies_on);
-  return lowest ? `LENGTH OF THE NECKLACE, which is part of the product: its lowest point is ${lowest}${on ? `, lying on ${on}` : ""}. It ends at that same place on the new model, never higher or lower.` : "";
-}
+/** The pose and the crop in words. Without them the AI follows the scene's text instead, turns the arm and steps back. */
+const FRAMING_QUESTION = `Describe only how this photo is framed, so that someone who can't see it could take the same one: which part of the body it shows, where that part comes into the picture and where it leaves it, in which direction it points (for example: the forearm runs from the top left to the bottom right), what the hand or the head does, which way the person faces, and where the picture cuts the body off. Say whether any face or head hair is in it. Nothing about colors, clothes, jewelry or the background. Reply JSON {"framing": "<at most 60 words>"}.`;
 
 /**
  * Makes a 9:16 close-up from a worn product photo, keeping the piece exact.
  * `scene` describes everything that may change (model look, hair, clothes, place, light).
+ * `description` is the brand's own text about the piece: a necklace length it gives wins over what the AI reads.
  */
-export async function closeUpFromWornPhoto(photo: { mime_type: string; data: string }, scene: string, type: JewelryType = "earring"): Promise<string> {
+export async function closeUpFromWornPhoto(photo: { mime_type: string; data: string }, scene: string, type: JewelryType = "earring", description = ""): Promise<string> {
   const src = await sharp(Buffer.from(photo.data, "base64")).rotate().removeAlpha().png().toBuffer();
   const { width: W = 0, height: H = 0 } = await sharp(src).metadata();
   if (!W || !H) throw new Error("Couldn't read the product photo");
@@ -406,7 +408,17 @@ export async function closeUpFromWornPhoto(photo: { mime_type: string; data: str
   const stretched = region.top < 0 || region.left < 0;
 
   // 2. A new model and place around it.
-  const length = type === "necklace" ? await readLength(crop) : "";
+  // A choker, a collarbone chain and a long pendant are different products. How low it hangs in the photo is measured.
+  const low = (b.y1 + 1 - region.top) / region.height, wide = pw / region.width;
+  const [framing, read] = await Promise.all([
+    ask<{ framing?: string }>([crop], FRAMING_QUESTION),
+    type === "necklace" && !lengthFrom(description) ? ask([crop], LENGTH_QUESTION) : null,
+  ]);
+  const ends = type === "necklace" ? lengthFrom(description) || lengthLine(lengthInWords(read)).replace(/^Length: /, "") : "";
+  const length = type === "necklace" ? `LENGTH OF THE NECKLACE, which is part of the product: its lowest point is ${Math.round(low * 100)}% of the way down the photo, and it must be exactly as far down in the new picture. ${ends ? `On the body, ${ends} ` : ""}The chain is never shorter or longer, and its two sides leave at the same places.` : "";
+  const shown = typeof framing?.framing === "string" ? framing.framing.replace(/\s+/g, " ").trim().slice(0, 500) : "";
+  const middle = (at: number, size: number) => Math.round((at / size) * 100);
+  const where = `The middle of the ${type} is ${middle((b.x0 + b.x1) / 2 - region.left, region.width)}% from the left and ${middle((b.y0 + b.y1) / 2 - region.top, region.height)}% from the top, and it is ${Math.round(wide * 100)}% as wide as the picture: the same in the new picture.`;
   const { view, part, fixed } = WEARS[type];
   const painted = await generateImage(
     [
@@ -414,7 +426,8 @@ export async function closeUpFromWornPhoto(photo: { mime_type: string; data: str
       dataUrlToPart(dataUrl(crop, "image/png")),
       { text: `Edit this real product photo of ${view}. It works like a retouch: lay the new picture over the old one and ${fixed} still match.
 KEEP exactly where they are, at the same size: the ${type}, the ${part} wearing it, the pose, which way the person faces (never mirror the photo), the camera angle, the crop and the distance. Don't zoom, move, turn or reframe anything, even if the description below sounds different. What is outside the photo stays outside: when it shows no face, the new picture shows no face. Keep the soft light on the ${type} and the skin next to it as it is now.
-CHANGE the looks only: the person gets the hair, skin tone and clothes of the model described below, and the background becomes the place described below, softly out of focus. New hair must not cover the ${type}. None of the old hair, clothes or background stays.${stretched ? " The stretched bands at the edges are empty space: continue the picture there." : ""}${length ? `\n${length}` : ""}
+CHANGE the looks only: the person gets the hair, skin tone and clothes of the model described below, and the background becomes the place described below, softly out of focus. New hair must not cover the ${type}. None of the old hair, clothes or background stays.${stretched ? " The stretched bands at the edges are empty space: continue the picture there." : ""}
+FRAMING OF THE PHOTO, which stays:${shown ? ` ${shown}` : ""} ${where} The description below may sound like another pose or a wider picture. Then this framing wins, and only the looks, the clothes, the place and the light come from the description. What this framing doesn't show (a face, hair, the rest of the body) stays out of the picture.${length ? `\n${length}` : ""}
 ${scene.slice(0, 1600)}
 One ${type} only, no other jewelry. A real, photorealistic photo with natural skin texture. No text, no logos.` },
     ],
@@ -428,7 +441,10 @@ One ${type} only, no other jewelry. A real, photorealistic photo with natural sk
   const found = await mark(paintedPng, type, PW, PH);
   if (!found) throw new Error(`The new picture has no ${type} to replace`);
   if (type === "necklace") {
-    const r = await ask<{ same_length?: boolean }>([crop, await sharp(paintedPng).resize(OUT_W, OUT_H, { fit: "fill" }).png().toBuffer()], `Both pictures show the same necklace on two people. Compare where its lowest point is on the body (throat, collarbones, armpits, bust, waist). Reply JSON {"same_length": true} when it ends at about the same place on both bodies, or {"same_length": false} when it is clearly shorter or longer in the second picture.`);
+    const f = found.box;
+    // At the same height and as wide as before, it has the same length. Only when the AI moved it, a reader compares the bodies.
+    const same = Math.abs((f.y1 + 1) / PH - low) < 0.05 && Math.abs((f.x1 - f.x0 + 1) / PW / wide - 1) < 0.15;
+    const r = same ? null : await ask<{ same_length?: boolean }>([crop, await sharp(paintedPng).resize(OUT_W, OUT_H, { fit: "fill" }).png().toBuffer()], `Both pictures show the same necklace on two people. Compare where its lowest point is on the body (throat, collarbones, armpits, bust, waist). Reply JSON {"same_length": true} when it ends at about the same place on both bodies, or {"same_length": false} when it is clearly shorter or longer in the second picture.`);
     if (r?.same_length === false) throw new Error("The new picture shows the necklace at another length");
   }
   const d = found.box, dh = d.y1 - d.y0 + 1, dw = d.x1 - d.x0 + 1;
@@ -437,6 +453,6 @@ One ${type} only, no other jewelry. A real, photorealistic photo with natural sk
   const drawn = await binary(await cut(sharp(found.px, { raw: { width: PW, height: PH, channels: 1 } }), PW, PH, show, "background"));
 
   // 4. The real piece goes exactly over it.
-  const out = await layOver(crop, realMask, scenePng, drawn, type);
+  const out = await layOver(crop, realMask, scenePng, drawn, type, OUT_W / region.width);
   return dataUrl(await sharp(out, { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).jpeg({ quality: 93 }).toBuffer(), "image/jpeg");
 }

@@ -1,63 +1,98 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
+
+const ai = vi.hoisted(() => ({ paint: async (crop: Buffer): Promise<string> => crop.toString("base64"), prompt: "" }));
+vi.mock("../lib/gemini", async (real) => ({
+  ...(await real<typeof import("../lib/gemini")>()),
+  generateImage: async (parts: ({ text: string } | { inline_data: { data: string } })[]) => {
+    ai.prompt = parts.map((p) => ("text" in p ? p.text : "")).join("\n");
+    const photo = parts.find((p) => "inline_data" in p) as { inline_data: { data: string } };
+    return ai.paint(Buffer.from(photo.inline_data.data, "base64"));
+  },
+}));
 import { closeUpFromWornPhoto, frameAround } from "../lib/closeup";
 import { heldOrLying } from "../lib/worn";
 import type { JewelryType } from "../lib/brief";
 
-// A product photo (blue skin) with a red piece in it, and an AI that paints everything green.
-type Rect = { left: number; top: number; width: number; height: number };
-const flat = (w: number, h: number, background: string) => sharp({ create: { width: w, height: h, channels: 3, background } }).png().toBuffer();
+/*
+ * Stand-ins: the real piece is pure red on blue "skin". The AI paints a green place and, like the real one, redraws the
+ * piece a little moved, a little bigger and in another red. SAM marks anything red.
+ */
+const REAL = "#ff0000", REDRAWN = "#c80050";
 const url = (b: Buffer) => `data:image/png;base64,${b.toString("base64")}`;
-const paint = async (w: number, h: number, back: string, front: string, r: Rect) =>
-  sharp(await flat(w, h, back)).composite([{ input: await flat(r.width, r.height, front), left: r.left, top: r.top }]).png().toBuffer();
+const svg = (w: number, h: number, body: string) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${body}</svg>`)).png().toBuffer();
+type Shape = (fill: string) => string;
+const shapes: Record<JewelryType, { w: number; h: number; x: number; y: number; draw: Shape }> = {
+  // A front-and-back earring: a rose, a gap of skin, then a stem with a leaf.
+  earring: { w: 1366, h: 2048, x: 640, y: 700, draw: (f) => `<g fill="${f}"><circle cx="0" cy="0" r="60"/><rect x="5" y="95" width="26" height="330"/><ellipse cx="70" cy="170" rx="50" ry="26"/></g>` },
+  ring: { w: 1000, h: 1000, x: 720, y: 480, draw: (f) => `<g fill="none" stroke="${f}" stroke-width="26"><ellipse cx="0" cy="0" rx="90" ry="55"/></g>` },
+  bracelet: { w: 1200, h: 800, x: 500, y: 400, draw: (f) => `<g fill="none" stroke="${f}" stroke-width="40"><ellipse cx="0" cy="0" rx="220" ry="90"/></g>` },
+  necklace: { w: 1200, h: 800, x: 600, y: 240, draw: (f) => `<path d="M -480 0 Q 0 560 480 0" fill="none" stroke="${f}" stroke-width="22"/>` },
+};
+const photoOf = async (t: JewelryType) => { const s = shapes[t]; return svg(s.w, s.h, `<rect width="${s.w}" height="${s.h}" fill="#3050a0"/><g transform="translate(${s.x} ${s.y})">${s.draw(REAL)}</g>`); };
+const px = async (b: Buffer) => sharp(b).removeAlpha().raw().toBuffer({ resolveWithObject: true });
 
-async function run(type: JewelryType, W: number, H: number, piece: Rect, body: Rect, fillFails = false) {
-  vi.stubEnv("FAL_KEY", "test");
-  const calls: { u: string; prompt: string }[] = [];
+/** Where anything red is. */
+async function reds(b: Buffer) {
+  const { data, info } = await px(b);
+  const m = Buffer.alloc(info.width * info.height);
+  for (let i = 0; i < m.length; i++) m[i] = data[i * 3] > 150 && data[i * 3 + 1] < 70 && data[i * 3 + 2] < 110 ? 255 : 0;
+  return sharp(m, { raw: { width: info.width, height: info.height, channels: 1 } }).png().toBuffer();
+}
+/** Repaints the crop: everything green, the piece moved by (dx, dy), scaled, and in the other red. */
+function painter(scale: number, dx: number, dy: number) {
+  return async (crop: Buffer) => {
+    const mask = await reds(crop);
+    const { width: w = 0, height: h = 0 } = await sharp(crop).metadata();
+    const red = await sharp({ create: { width: w, height: h, channels: 3, background: REDRAWN } }).joinChannel(await sharp(mask).extractChannel(0).toBuffer()).png().toBuffer();
+    const W2 = Math.round(w * scale), H2 = Math.round(h * scale);
+    const big = await sharp(red).resize(W2, H2, { fit: "fill" }).png().toBuffer();
+    const left = Math.round((w - W2) / 2 + dx), top = Math.round((h - H2) / 2 + dy);
+    const canvas = await sharp({ create: { width: w + 400, height: h + 400, channels: 3, background: "#20a040" } }).composite([{ input: big, left: left + 200, top: top + 200 }]).png().toBuffer();
+    return url(await sharp(canvas).extract({ left: 200, top: 200, width: w, height: h }).png().toBuffer());
+  };
+}
+async function run(type: JewelryType) {
+  const calls: string[] = [];
   vi.stubGlobal("fetch", async (u: string, init: RequestInit) => {
-    const { prompt } = JSON.parse(String(init.body)) as { prompt: string };
-    calls.push({ u, prompt });
-    if (u.includes("sam")) return new Response(JSON.stringify({ image: { url: url(await paint(W, H, "#000000", "#ffffff", prompt.includes("wearing it") ? body : piece)) } }), { status: 200 });
-    if (fillFails) return new Response(JSON.stringify({ detail: "flagged by a content checker" }), { status: 422 });
-    return new Response(JSON.stringify({ images: [{ url: url(await flat(864, 1536, "#00ff00")) }] }), { status: 200 });
+    calls.push(u);
+    const { image_url } = JSON.parse(String(init.body)) as { image_url: string };
+    return new Response(JSON.stringify({ masks: [{ url: url(await reds(Buffer.from(image_url.split(",")[1], "base64"))) }], scores: [0.9] }), { status: 200 });
   });
-  const photo = (await paint(W, H, "#0000ff", "#ff0000", piece)).toString("base64");
-  const out = await closeUpFromWornPhoto({ mime_type: "image/png", data: photo }, "a street", type);
-  const { data, info } = await sharp(Buffer.from(out.split(",")[1], "base64")).raw().toBuffer({ resolveWithObject: true });
-  // How much of the picture is the real piece, and where it starts and ends.
-  let red = 0, x0 = info.width, x1 = 0, y0 = info.height, y1 = 0;
-  for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) {
-    const i = (y * info.width + x) * 3;
-    if (data[i] > 200 && data[i + 1] < 60 && data[i + 2] < 60) { red++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const out = await closeUpFromWornPhoto({ mime_type: "image/png", data: (await photoOf(type)).toString("base64") }, "a sunny street", type);
+  const { data, info } = await px(Buffer.from(out.split(",")[1], "base64"));
+  let real = 0, redrawn = 0, old = 0;
+  for (let i = 0; i < info.width * info.height; i++) {
+    const [r, g, b] = [data[i * 3], data[i * 3 + 1], data[i * 3 + 2]];
+    if (r > 225 && g < 40 && b < 40) real++;
+    else if (r > 170 && g < 40 && b > 50 && b < 110) redrawn++;
+    else if (b > 130 && r < 80) old++;
   }
-  return { size: [info.width, info.height], red, box: { x0, x1, y0, y1 }, corner: [...data.subarray(0, 3)], calls };
+  return { size: [info.width, info.height], real, redrawn, old: old / (info.width * info.height), calls };
 }
 
 describe("close-ups with the real piece", () => {
+  beforeEach(() => vi.stubEnv("FAL_KEY", "test"));
   afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
-  const cases: [JewelryType, number, number, Rect, Rect][] = [
-    ["earring", 540, 960, { left: 220, top: 380, width: 60, height: 300 }, { left: 180, top: 300, width: 160, height: 160 }], // the stem hangs below the ear mask
-    ["ring", 1000, 1000, { left: 700, top: 480, width: 60, height: 40 }, { left: 300, top: 300, width: 600, height: 500 }],
-    ["bracelet", 1200, 800, { left: 300, top: 300, width: 420, height: 90 }, { left: 0, top: 200, width: 1200, height: 400 }],
-    ["necklace", 1200, 800, { left: 100, top: 300, width: 1000, height: 300 }, { left: 0, top: 0, width: 1200, height: 700 }], // wider than a 9:16 window
-  ];
-  it.each(cases)("%s: the whole piece from the photo is in the picture, untouched", async (type, W, H, piece, body) => {
-    const r = await run(type, W, H, piece, body);
+  it.each(["earring", "ring", "bracelet", "necklace"] as const)("%s: shows the real piece in the new place, and nothing of the redrawn one", async (type) => {
+    ai.paint = painter(1.04, 9, -7);
+    const r = await run(type);
     expect(r.size).toEqual([864, 1536]);
-    // Same proportions, nothing cut off: the red box has the piece's own shape and is completely filled.
-    const w = r.box.x1 - r.box.x0 + 1, h = r.box.y1 - r.box.y0 + 1;
-    expect(Math.abs(w / h / (piece.width / piece.height) - 1)).toBeLessThan(0.12);
-    expect(r.red / (w * h)).toBeGreaterThan(0.95);
-    expect(r.box.x0).toBeGreaterThan(5);
-    expect(r.box.x1).toBeLessThan(858);
-    expect(r.calls.some((c) => c.u.includes("flux-pro"))).toBe(false); // refuses close-ups that are mostly skin
-    expect(r.calls.at(-1)!.prompt).toContain(`the ${type}`);
+    expect(r.real).toBeGreaterThan(4000);
+    expect(r.redrawn / r.real).toBeLessThan(0.02);
+    expect(r.old).toBeLessThan(0.05); // the old photo is gone
+    expect(r.calls.every((u) => u.includes("sam-3"))).toBe(true);
+    expect(ai.prompt).toContain("a sunny street");
   });
 
-  it("throws when the AI refuses the photo, so the user hears about it", async () => {
-    const [, W, H, piece, body] = cases[1];
-    await expect(run("ring", W, H, piece, body, true)).rejects.toThrow("flagged");
+  it("stops when the new picture doesn't match the photo", async () => {
+    ai.paint = async (crop) => url(await sharp(crop).composite([{ input: await svg(300, 300, `<circle cx="150" cy="150" r="140" fill="${REDRAWN}"/>`), left: 20, top: 20 }]).png().toBuffer());
+    await expect(run("earring")).rejects.toThrow(/line up|another size/);
+  });
+  it("stops when the new picture has no piece, or the photo has none", async () => {
+    ai.paint = async (crop) => { const m = await sharp(crop).metadata(); return url(await svg(m.width!, m.height!, `<rect width="100%" height="100%" fill="#20a040"/>`)); };
+    await expect(run("ring")).rejects.toThrow("has no ring");
   });
 
   it("goes past the photo's edge only when the piece needs it", () => {
@@ -67,6 +102,7 @@ describe("close-ups with the real piece", () => {
     const wide = frameAround(1200, 800, { x0: 0, y0: 0, x1: 1199, y1: 699 }, { x0: 100, y0: 300, x1: 1099, y1: 599 });
     expect(wide.top).toBeLessThan(0);
     expect(wide.width / wide.height).toBeCloseTo(9 / 16, 2);
+    expect(frameAround(1366, 2048, { x0: 600, y0: 600, x1: 760, y1: 1100 }, { x0: 600, y0: 700, x1: 760, y1: 1100 }, 1300).height).toBe(1300);
   });
 
   it("knows when the jewelry is not being worn", () => {

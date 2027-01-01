@@ -1,20 +1,23 @@
 import sharp, { type Sharp } from "sharp";
 import type { JewelryType } from "./brief";
+import { dataUrlToPart, generateImage } from "./gemini";
 
 /**
- * Close-ups that keep the brand's REAL piece (earring, ring, bracelet or necklace): the piece, and the part of the
- * body wearing it, is cut out of the brand's own worn product photo and kept pixel for pixel; only the rest of the
- * frame is redrawn (hair, clothes, light, background) by an inpainting model. Image models asked to "edit" a photo
- * tend to redraw the whole thing, which changes the piece; a mask makes that impossible.
+ * Close-ups that keep the brand's REAL piece (earring, ring, bracelet or necklace).
  *
- * Cost on fal: two EVF-SAM masks (fractions of a cent each) + one fill (about $0.05).
+ * 1. SAM 3 marks the piece in the brand's own worn photo.
+ * 2. The picture AI paints a new model and place around it, in the same framing. It always redraws the piece a
+ *    little, so its version is never shown:
+ * 3. SAM 3 marks the redrawn piece too, the real one is laid exactly over it, and what still sticks out is covered.
+ * When the two don't line up this throws, and the user is told: a drawn piece is never a silent replacement.
+ *
+ * Cost on fal: one picture (about $0.15) + two SAM 3 marks (half a cent each).
  */
 
-const SEGMENT_MODEL = process.env.FAL_SEGMENT_MODEL ?? "fal-ai/evf-sam";
-// Flux Pro Fill refuses many ear close-ups because they are mostly skin; this one accepts normal product photos.
-const FILL_MODEL = process.env.FAL_CLOSEUP_FILL_MODEL ?? "fal-ai/flux-lora-fill";
+const SEGMENT_MODEL = process.env.FAL_SEGMENT_MODEL_3 ?? "fal-ai/sam-3/image";
 const OUT_W = 864;
 const OUT_H = 1536; // 9:16
+const N = OUT_W * OUT_H;
 
 async function falRun(model: string, body: unknown): Promise<Record<string, unknown>> {
   const key = process.env.FAL_KEY;
@@ -38,12 +41,12 @@ async function download(url: string): Promise<Buffer> {
 
 const dataUrl = (buf: Buffer, type: string) => `data:${type};base64,${buf.toString("base64")}`;
 
-/** What is kept from the photo for each kind of jewelry, and what the close-up shows. */
-const KEEP: Record<JewelryType, { piece: string; worn: string; view: string }> = {
-  earring: { piece: "the earring", worn: "the earring and the ear wearing it", view: "a person's ear wearing the earring" },
-  ring: { piece: "the ring", worn: "the ring and the hand wearing it", view: "a person's hand wearing the ring" },
-  bracelet: { piece: "the bracelet", worn: "the bracelet and the wrist and hand wearing it", view: "a person's wrist and hand wearing the bracelet" },
-  necklace: { piece: "the necklace", worn: "the necklace and the neck wearing it", view: "a person's neck and collarbones wearing the necklace" },
+/** What stays where it is in the photo for each kind of jewelry. */
+const WEARS: Record<JewelryType, { view: string; part: string }> = {
+  earring: { view: "an ear wearing the earring", part: "ear" },
+  ring: { view: "a hand wearing the ring", part: "hand and fingers" },
+  bracelet: { view: "a wrist wearing the bracelet", part: "wrist and hand" },
+  necklace: { view: "a neck wearing the necklace", part: "neck and collarbones" },
 };
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -64,12 +67,13 @@ function bbox(px: Buffer, w: number, h: number, least = 0.002): Box | null {
 }
 
 /**
- * The 9:16 part of the photo to show: as large as the photo allows, around what is kept, and always with the whole
- * piece in it. A wide necklace or a long earring can need more than the photo has: then the window goes past its edge.
+ * The 9:16 part of the photo to show: as large as the photo (or `tallest`) allows, around `kept`, and always with the
+ * whole piece in it. A wide necklace or a long earring can need more than the photo has: then the window goes past its edge.
  */
-export function frameAround(W: number, H: number, kept: Box, piece: Box) {
+export function frameAround(W: number, H: number, kept: Box, piece: Box, tallest = H) {
   let cw = W, ch = (W * 16) / 9;
   if (ch > H) { ch = H; cw = (H * 9) / 16; }
+  if (ch > tallest) { cw *= tallest / ch; ch = tallest; }
   const mx = (piece.x1 - piece.x0 + 1) * 0.08, my = (piece.y1 - piece.y0 + 1) * 0.05;
   const x0 = Math.max(0, piece.x0 - mx), x1 = Math.min(W, piece.x1 + 1 + mx);
   const y0 = Math.max(0, piece.y0 - my), y1 = Math.min(H, piece.y1 + 1 + my);
@@ -99,63 +103,164 @@ async function cut(image: Sharp, W: number, H: number, r: { left: number; top: n
   return sharp(whole).resize(OUT_W, OUT_H, { fit: "fill" }).png().toBuffer();
 }
 
+/** Marks every part of the piece (a front-and-back earring is two parts) as a 0/255 picture; null when there is none. */
+async function mark(image: Buffer, type: JewelryType, w: number, h: number): Promise<{ px: Buffer; box: Box } | null> {
+  const out = await falRun(SEGMENT_MODEL, { image_url: dataUrl(image, "image/png"), prompt: type, apply_mask: false, return_multiple_masks: true, max_masks: 6, include_scores: true, sync_mode: true });
+  const scores = Array.isArray(out.scores) ? (out.scores as number[]) : [];
+  const found: { px: Buffer; box: Box; size: number }[] = [];
+  for (const [i, m] of ((out.masks as { url?: string }[] | undefined) ?? []).entries()) {
+    if (!m.url || (typeof scores[i] === "number" && scores[i] < 0.4)) continue;
+    const px = await sharp(await download(m.url)).removeAlpha().resize(w, h, { fit: "fill" }).extractChannel(0).threshold(128).raw().toBuffer();
+    const box = bbox(px, w, h, 0.0001);
+    if (box) found.push({ px, box, size: (box.x1 - box.x0) * (box.y1 - box.y0) });
+  }
+  if (!found.length) return null;
+  // The biggest one, and the parts right next to it. Jewelry on the other ear or hand is not this piece.
+  found.sort((a, b) => b.size - a.size);
+  const all = { ...found[0].box };
+  const px = Buffer.from(found[0].px);
+  for (const f of found.slice(1)) {
+    const near = 0.35 * Math.max(all.x1 - all.x0, all.y1 - all.y0);
+    if (f.box.x0 > all.x1 + near || f.box.x1 < all.x0 - near || f.box.y0 > all.y1 + near || f.box.y1 < all.y0 - near) continue;
+    for (let i = 0; i < px.length; i++) if (f.px[i]) px[i] = 255;
+    all.x0 = Math.min(all.x0, f.box.x0); all.y0 = Math.min(all.y0, f.box.y0);
+    all.x1 = Math.max(all.x1, f.box.x1); all.y1 = Math.max(all.y1, f.box.y1);
+  }
+  return { px, box: all };
+}
+
+const gray = (px: Buffer) => sharp(px, { raw: { width: OUT_W, height: OUT_H, channels: 1 } });
+/** Softens a mask; `grow` makes it bigger by about that many pixels first. */
+async function soft(px: Buffer, grow: number, blur: number): Promise<Buffer> {
+  const big = grow ? await gray(px).blur(grow).threshold(24).extractChannel(0).raw().toBuffer() : px;
+  return blur ? gray(big).blur(blur).extractChannel(0).raw().toBuffer() : big;
+}
+
+export type Fit = { scale: number; dx: number; dy: number };
+
+/** How to scale and move the real piece (mask a) so it covers the redrawn one (mask b). Both are OUT_W × OUT_H. */
+export async function fitOver(a: Buffer, aBox: Box, b: Buffer, bBox: Box): Promise<Fit> {
+  const q = 4, w = OUT_W / q, h = OUT_H / q;
+  const small = async (px: Buffer) => gray(px).resize(w, h, { fit: "fill" }).blur(1).extractChannel(0).raw().toBuffer();
+  const [A, B] = [await small(a), await small(b)];
+  const pts: [number, number, number][] = [];
+  let sumA = 0, sumB = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = A[y * w + x]; if (v > 8) { pts.push([x, y, v]); sumA += v; } sumB += B[y * w + x]; }
+  const cx = (aBox.x0 + aBox.x1) / 2 / q, cy = (aBox.y0 + aBox.y1) / 2 / q;
+  const tx = (bBox.x0 + bBox.x1) / 2 / q, ty = (bBox.y0 + bBox.y1) / 2 / q;
+  const start = Math.sqrt(((bBox.x1 - bBox.x0 + 1) * (bBox.y1 - bBox.y0 + 1)) / ((aBox.x1 - aBox.x0 + 1) * (aBox.y1 - aBox.y0 + 1)));
+  const score = (s: number, mx: number, my: number) => {
+    let hit = 0;
+    for (const [x, y, v] of pts) {
+      const X = Math.round(mx + (x - cx) * s), Y = Math.round(my + (y - cy) * s);
+      if (X >= 0 && Y >= 0 && X < w && Y < h) hit += Math.min(v, B[Y * w + X]);
+    }
+    hit *= s * s;
+    return hit / (sumA * s * s + sumB - hit);
+  };
+  let best = { s: start, x: tx, y: ty, v: score(start, tx, ty) };
+  for (const [ds, dm] of [[0.06, 4], [0.03, 2], [0.015, 1], [0.008, 0.5], [0.004, 0.25]]) {
+    for (let moved = true, n = 0; moved && n < 12; n++) {
+      moved = false;
+      const from = best;
+      for (const s of [-ds, 0, ds]) for (const x of [-dm, 0, dm]) for (const y of [-dm, 0, dm]) {
+        const t = { s: from.s * (1 + s), x: from.x + x, y: from.y + y };
+        const v = score(t.s, t.x, t.y);
+        if (v > best.v + 1e-6) { best = { ...t, v }; moved = true; }
+      }
+    }
+  }
+  return { scale: best.s, dx: (best.x - cx * best.s) * q, dy: (best.y - cy * best.s) * q };
+}
+
+/** Applies a fit to a picture of OUT_W × OUT_H, returning raw pixels of the same size (empty parts are black). */
+async function moveBy(image: Buffer, channels: 1 | 3, f: Fit): Promise<Buffer> {
+  const src = await sharp(image, { raw: { width: OUT_W, height: OUT_H, channels } });
+  return src
+    .affine([f.scale, 0, 0, f.scale], { background: "black", odx: 0, ody: 0, interpolator: "bicubic" })
+    .toColourspace(channels === 1 ? "b-w" : "srgb")
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+    .then(({ data, info }) => {
+      const out = Buffer.alloc(N * channels);
+      const ox = Math.round(f.dx), oy = Math.round(f.dy), c = info.channels;
+      for (let y = Math.max(0, oy); y < Math.min(OUT_H, oy + info.height); y++)
+        for (let x = Math.max(0, ox); x < Math.min(OUT_W, ox + info.width); x++)
+          for (let k = 0; k < channels; k++) out[(y * OUT_W + x) * channels + k] = data[((y - oy) * info.width + (x - ox)) * c + Math.min(k, c - 1)];
+      return out;
+    });
+}
+
 /**
  * Makes a 9:16 close-up from a worn product photo, keeping the piece exact.
- * `scene` describes everything that may change (model look, hair, light, background).
- * Throws when that isn't possible. The caller must tell the user: a drawn piece is never a silent replacement.
+ * `scene` describes everything that may change (model look, hair, clothes, place, light).
  */
 export async function closeUpFromWornPhoto(photo: { mime_type: string; data: string }, scene: string, type: JewelryType = "earring"): Promise<string> {
-  const src = Buffer.from(photo.data, "base64");
-  const srcPng = await sharp(src).rotate().removeAlpha().png().toBuffer();
-  const { width: W = 0, height: H = 0 } = await sharp(srcPng).metadata();
+  const src = await sharp(Buffer.from(photo.data, "base64")).rotate().removeAlpha().png().toBuffer();
+  const { width: W = 0, height: H = 0 } = await sharp(src).metadata();
   if (!W || !H) throw new Error("Couldn't read the product photo");
-  const { piece, worn, view } = KEEP[type];
 
-  // 1. Find the piece, and the piece with the part of the body wearing it. Both together are kept, so no part of the
-  // piece is lost when the second mask misses one (a stem hanging under the ear, the end of a chain).
-  const find = async (prompt: string) => {
-    const seg = await falRun(SEGMENT_MODEL, { prompt, image_url: dataUrl(srcPng, "image/png"), mask_only: true, fill_holes: true, expand_mask: 6 });
-    const url = (seg.image as { url?: string } | undefined)?.url;
-    if (!url) throw new Error("No mask returned");
-    return sharp(await download(url)).resize(W, H, { fit: "fill" }).removeAlpha().greyscale().raw().toBuffer();
-  };
-  const [pieceMask, wornMask] = await Promise.all([find(piece), find(worn)]);
-  const pieceBox = bbox(pieceMask, W, H, 0.0002);
-  if (!pieceBox) throw new Error(`Couldn't find ${piece} in the photo`);
-  const keep = Buffer.alloc(W * H);
-  for (let i = 0; i < keep.length; i++) keep[i] = Math.max(pieceMask[i], wornMask[i]);
-  const keptBox = bbox(keep, W, H, 0.0002) ?? pieceBox;
+  // 1. The real piece, and a 9:16 window around it that makes it large.
+  const real = await mark(src, type, W, H);
+  if (!real) throw new Error(`Couldn't find the ${type} in the photo`);
+  const b = real.box, pw = b.x1 - b.x0 + 1, ph = b.y1 - b.y0 + 1;
+  if (pw * ph > W * H * 0.7) throw new Error(`Couldn't tell the ${type} apart from the rest of the photo`);
+  // An earring hangs under the ear, so the window leaves room above it.
+  const around = type === "earring" ? { ...b, y0: Math.max(0, b.y0 - Math.max(ph * 0.9, H * 0.12)) } : b;
+  const region = frameAround(W, H, around, b, Math.max(H * 0.45, ph * 3.2, pw * 3.2));
+  const crop = await cut(sharp(src), W, H, region, "copy");
+  const realMask = await sharp(await cut(sharp(real.px, { raw: { width: W, height: H, channels: 1 } }), W, H, region, "background")).greyscale().threshold(128).extractChannel(0).raw().toBuffer();
+  const realBox = bbox(realMask, OUT_W, OUT_H, 0.0001);
+  if (!realBox) throw new Error(`Couldn't find the ${type} in the photo`);
+  const stretched = region.top < 0 || region.left < 0;
 
-  // 2. A 9:16 window around it, as large as the photo allows, so it stays large and sharp.
-  const region = frameAround(W, H, keptBox, pieceBox);
-  const photoCrop = await cut(sharp(srcPng), W, H, region, "copy");
-  const keepCrop = await cut(sharp(keep, { raw: { width: W, height: H, channels: 1 } }), W, H, region, "background");
-  // Inpainting fills the WHITE area, so the fill mask is the inverse of what we keep.
-  const fillMask = await sharp(keepCrop).negate({ alpha: false }).png().toBuffer();
+  // 2. A new model and place around it.
+  const { view, part } = WEARS[type];
+  const painted = await generateImage(
+    [
+      { text: "THE PHOTO TO EDIT:" },
+      dataUrlToPart(dataUrl(crop, "image/png")),
+      { text: `Edit this real product photo of ${view}.
+KEEP exactly where they are, at the same size: the ${type}, the ${part} wearing it, the pose, the camera angle, the crop and the distance. Don't zoom, move, turn or reframe anything. Keep the soft light on the ${type} and the skin next to it as it is now.
+CHANGE everything around it: the person becomes the model described below (hair, skin tone, clothes and any part of the face that shows), and the background becomes the place described below, softly out of focus. None of the old hair, clothes or background stays.${stretched ? " The stretched bands at the edges are empty space: continue the picture there." : ""}
+${scene.slice(0, 1600)}
+One ${type} only, no other jewelry. A real, photorealistic photo with natural skin texture. No text, no logos.` },
+    ],
+    "9:16",
+  );
+  const paintedPng = await sharp(await download(painted)).removeAlpha().resize(OUT_W, OUT_H, { fit: "fill" }).png().toBuffer();
 
-  // 3. Redraw everything else.
-  const fill = await falRun(FILL_MODEL, {
-    prompt: `Vertical close-up photo of ${view}, ${piece} large, sharp and in focus. ${scene} Photorealistic, natural skin texture, seamless and consistent lighting, no other jewelry, no text.`.slice(0, 1800),
-    image_url: dataUrl(photoCrop, "image/png"),
-    mask_url: dataUrl(fillMask, "image/png"),
-    output_format: "png",
-    image_size: { width: OUT_W, height: OUT_H },
-    num_inference_steps: 28,
-    paste_back: true,
+  // 3. The real piece goes exactly over the redrawn one.
+  const drawn = await mark(paintedPng, type, OUT_W, OUT_H);
+  if (!drawn) throw new Error(`The new picture has no ${type} to replace`);
+  const fit = await fitOver(realMask, realBox, drawn.px, drawn.box);
+  if (fit.scale < 0.6 || fit.scale > 1.6) throw new Error(`The new picture shows the ${type} at another size (${fit.scale.toFixed(2)})`);
+  const mask = await moveBy(realMask, 1, fit);
+  const photoPx = await moveBy(await sharp(crop).removeAlpha().raw().toBuffer(), 3, fit);
+  const near = await soft(mask, 6, 0);
+  let over = 0, size = 0;
+  for (let i = 0; i < N; i++) if (drawn.px[i] > 127) { size++; if (!near[i]) over++; }
+  if (over > size * 0.15) throw new Error(`The real ${type} doesn't line up with the new picture (${Math.round((over / size) * 100)}% sticks out)`);
+
+  // What sticks out of the redrawn piece is covered with the photo's own skin, in the new picture's light.
+  const out = await sharp(paintedPng).removeAlpha().raw().toBuffer();
+  const [inner, outer] = [await soft(near, 4, 0), await soft(near, 14, 0)];
+  const light = [0, 1, 2].map((c) => {
+    let a = 0, b2 = 0;
+    for (let i = 0; i < N; i++) if (outer[i] && !inner[i] && !(drawn.px[i] > 127)) { a += out[i * 3 + c]; b2 += photoPx[i * 3 + c]; }
+    return b2 ? Math.min(1.6, Math.max(0.6, a / b2)) : 1;
   });
-  const outUrl = (fill.images as { url?: string }[] | undefined)?.[0]?.url;
-  if (!outUrl) throw new Error("No close-up returned");
-  const filled = await sharp(await download(outUrl)).resize(OUT_W, OUT_H, { fit: "fill" }).png().toBuffer();
-
-  // 4. Put the real piece back on top with a soft edge, so it is guaranteed untouched.
-  const a = await sharp(keepCrop).greyscale().blur(2).extractChannel(0).raw().toBuffer();
-  const real = await sharp(photoCrop).removeAlpha().raw().toBuffer();
-  const drawn = await sharp(filled).removeAlpha().raw().toBuffer();
-  const px = Buffer.alloc(OUT_W * OUT_H * 3);
-  for (let i = 0; i < OUT_W * OUT_H; i++) {
-    const k = a[i] / 255;
-    for (let c = 0; c < 3; c++) px[i * 3 + c] = Math.round(real[i * 3 + c] * k + drawn[i * 3 + c] * (1 - k));
+  const left = Buffer.alloc(N);
+  for (let i = 0; i < N; i++) left[i] = drawn.px[i] > 127 && mask[i] < 128 ? 255 : 0;
+  const cover = await soft(left, 3, 2);
+  const keep = await soft(mask, 0, 1);
+  for (let i = 0; i < N; i++) {
+    const k = keep[i] / 255, v = (cover[i] / 255) * (1 - k);
+    if (!k && !v) continue;
+    for (let c = 0; c < 3; c++) {
+      const p = photoPx[i * 3 + c];
+      out[i * 3 + c] = Math.round(p * k + Math.min(255, p * light[c]) * v + out[i * 3 + c] * (1 - k - v));
+    }
   }
-  const out = await sharp(px, { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).jpeg({ quality: 92 }).toBuffer();
-  return dataUrl(out, "image/jpeg");
+  return dataUrl(await sharp(out, { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).jpeg({ quality: 93 }).toBuffer(), "image/jpeg");
 }

@@ -136,10 +136,10 @@ async function soft(px: Buffer, grow: number, blur: number): Promise<Buffer> {
   return blur ? gray(big).blur(blur).extractChannel(0).raw().toBuffer() : big;
 }
 
-export type Fit = { scale: number; dx: number; dy: number };
+type Fit = { scale: number; dx: number; dy: number };
 
 /** How to scale and move the real piece (mask a) so it covers the redrawn one (mask b). Both are OUT_W × OUT_H. */
-export async function fitOver(a: Buffer, aBox: Box, b: Buffer, bBox: Box): Promise<Fit> {
+async function fitOver(a: Buffer, aBox: Box, b: Buffer, bBox: Box): Promise<Fit> {
   const q = 4, w = OUT_W / q, h = OUT_H / q;
   const small = async (px: Buffer) => gray(px).resize(w, h, { fit: "fill" }).blur(1).extractChannel(0).raw().toBuffer();
   const [A, B] = [await small(a), await small(b)];
@@ -191,6 +191,57 @@ async function moveBy(image: Buffer, channels: 1 | 3, f: Fit): Promise<Buffer> {
     });
 }
 
+/** A 0/255 mask from a cut-out picture of OUT_W × OUT_H. */
+const binary = (png: Buffer) => sharp(png).greyscale().threshold(128).extractChannel(0).raw().toBuffer();
+
+/** An earring hangs under the ear, so the window leaves room above it. */
+const aroundOf = (type: JewelryType, b: Box, h: number): Box =>
+  type === "earring" ? { ...b, y0: Math.max(0, b.y0 - Math.max((b.y1 - b.y0) * 0.9, h * 0.1)) } : b;
+
+/**
+ * Lays the real piece from the photo over the one the AI drew, and covers what sticks out of it.
+ * Everything is OUT_W × OUT_H; returns raw RGB pixels. Throws when the two are not the same piece in the same pose.
+ */
+export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buffer, drawn: Buffer, type: JewelryType): Promise<Buffer> {
+  const realBox = bbox(realMask, OUT_W, OUT_H, 0.0001), drawnBox = bbox(drawn, OUT_W, OUT_H, 0.0001);
+  if (!realBox || !drawnBox) throw new Error(`Couldn't find the ${type}`);
+  const fit = await fitOver(realMask, realBox, drawn, drawnBox);
+  if (fit.scale < 0.2 || fit.scale > 2.5) throw new Error(`The new picture shows the ${type} at another size (${fit.scale.toFixed(2)})`);
+  const mask = await moveBy(realMask, 1, fit);
+  const photoPx = await moveBy(await sharp(photoPng).removeAlpha().raw().toBuffer(), 3, fit);
+  const near = await soft(mask, 6, 0);
+  let over = 0, size = 0;
+  for (let i = 0; i < N; i++) if (drawn[i] > 127) { size++; if (!near[i]) over++; }
+  if (over > size * 0.15) throw new Error(`The real ${type} doesn't line up with the new picture (${Math.round((over / size) * 100)}% sticks out)`);
+
+  // What sticks out of the redrawn piece is painted over with what is right next to it (skin, hair, street), from the
+  // outside in, so no edge of the AI's version is left around the real one.
+  const out = await sharp(scenePng).removeAlpha().raw().toBuffer();
+  const gone = await soft(drawn, 5, 0);
+  let edge: number[] = [];
+  const known = Buffer.alloc(N, 1);
+  for (let i = 0; i < N; i++) if (gone[i]) known[i] = 0;
+  const around = [-1, 1, -OUT_W, OUT_W, -OUT_W - 1, -OUT_W + 1, OUT_W - 1, OUT_W + 1];
+  const open = (i: number) => i > OUT_W && i < N - OUT_W && !known[i];
+  for (let i = 0; i < N; i++) if (open(i) && around.some((o) => known[i + o])) edge.push(i);
+  while (edge.length) {
+    const colors = edge.map((i) => {
+      const sum = [0, 0, 0];
+      let n = 0;
+      for (const o of around) if (known[i + o]) { n++; for (let c = 0; c < 3; c++) sum[c] += out[(i + o) * 3 + c]; }
+      return sum.map((v) => v / n);
+    });
+    edge.forEach((i, j) => { for (let c = 0; c < 3; c++) out[i * 3 + c] = Math.round(colors[j][c]); known[i] = 1; });
+    edge = [...new Set(edge.flatMap((i) => around.map((o) => i + o).filter(open)))];
+  }
+  const keep = await soft(mask, 0, 1);
+  for (let i = 0; i < N; i++) {
+    const k = keep[i] / 255;
+    if (k) for (let c = 0; c < 3; c++) out[i * 3 + c] = Math.round(photoPx[i * 3 + c] * k + out[i * 3 + c] * (1 - k));
+  }
+  return out;
+}
+
 /**
  * Makes a 9:16 close-up from a worn product photo, keeping the piece exact.
  * `scene` describes everything that may change (model look, hair, clothes, place, light).
@@ -205,13 +256,9 @@ export async function closeUpFromWornPhoto(photo: { mime_type: string; data: str
   if (!real) throw new Error(`Couldn't find the ${type} in the photo`);
   const b = real.box, pw = b.x1 - b.x0 + 1, ph = b.y1 - b.y0 + 1;
   if (pw * ph > W * H * 0.7) throw new Error(`Couldn't tell the ${type} apart from the rest of the photo`);
-  // An earring hangs under the ear, so the window leaves room above it.
-  const around = type === "earring" ? { ...b, y0: Math.max(0, b.y0 - Math.max(ph * 0.9, H * 0.12)) } : b;
-  const region = frameAround(W, H, around, b, Math.max(H * 0.45, ph * 3.2, pw * 3.2));
+  const region = frameAround(W, H, aroundOf(type, b, H), b, Math.max(H * 0.45, ph * 3.2, pw * 3.2));
   const crop = await cut(sharp(src), W, H, region, "copy");
-  const realMask = await sharp(await cut(sharp(real.px, { raw: { width: W, height: H, channels: 1 } }), W, H, region, "background")).greyscale().threshold(128).extractChannel(0).raw().toBuffer();
-  const realBox = bbox(realMask, OUT_W, OUT_H, 0.0001);
-  if (!realBox) throw new Error(`Couldn't find the ${type} in the photo`);
+  const realMask = await binary(await cut(sharp(real.px, { raw: { width: W, height: H, channels: 1 } }), W, H, region, "background"));
   const stretched = region.top < 0 || region.left < 0;
 
   // 2. A new model and place around it.
@@ -221,46 +268,26 @@ export async function closeUpFromWornPhoto(photo: { mime_type: string; data: str
       { text: "THE PHOTO TO EDIT:" },
       dataUrlToPart(dataUrl(crop, "image/png")),
       { text: `Edit this real product photo of ${view}.
-KEEP exactly where they are, at the same size: the ${type}, the ${part} wearing it, the pose, the camera angle, the crop and the distance. Don't zoom, move, turn or reframe anything. Keep the soft light on the ${type} and the skin next to it as it is now.
+KEEP exactly where they are, at the same size: the ${type}, the ${part} wearing it, the pose, which way the person faces (never mirror the photo), the camera angle, the crop and the distance. Don't zoom out, move, turn or reframe anything, even if the description below sounds wider. Keep the soft light on the ${type} and the skin next to it as it is now.
 CHANGE everything around it: the person becomes the model described below (hair, skin tone, clothes and any part of the face that shows), and the background becomes the place described below, softly out of focus. None of the old hair, clothes or background stays.${stretched ? " The stretched bands at the edges are empty space: continue the picture there." : ""}
 ${scene.slice(0, 1600)}
 One ${type} only, no other jewelry. A real, photorealistic photo with natural skin texture. No text, no logos.` },
     ],
     "9:16",
+    "2K", // same price as 1K, and sharp enough to crop
   );
-  const paintedPng = await sharp(await download(painted)).removeAlpha().resize(OUT_W, OUT_H, { fit: "fill" }).png().toBuffer();
+  const paintedPng = await sharp(await download(painted)).removeAlpha().png().toBuffer();
 
-  // 3. The real piece goes exactly over the redrawn one.
-  const drawn = await mark(paintedPng, type, OUT_W, OUT_H);
-  if (!drawn) throw new Error(`The new picture has no ${type} to replace`);
-  const fit = await fitOver(realMask, realBox, drawn.px, drawn.box);
-  if (fit.scale < 0.6 || fit.scale > 1.6) throw new Error(`The new picture shows the ${type} at another size (${fit.scale.toFixed(2)})`);
-  const mask = await moveBy(realMask, 1, fit);
-  const photoPx = await moveBy(await sharp(crop).removeAlpha().raw().toBuffer(), 3, fit);
-  const near = await soft(mask, 6, 0);
-  let over = 0, size = 0;
-  for (let i = 0; i < N; i++) if (drawn.px[i] > 127) { size++; if (!near[i]) over++; }
-  if (over > size * 0.15) throw new Error(`The real ${type} doesn't line up with the new picture (${Math.round((over / size) * 100)}% sticks out)`);
+  // 3. Where the AI put its own version. The picture is cropped around it when it zoomed out, so this stays a close-up.
+  const { width: PW = 0, height: PH = 0 } = await sharp(paintedPng).metadata();
+  const found = await mark(paintedPng, type, PW, PH);
+  if (!found) throw new Error(`The new picture has no ${type} to replace`);
+  const d = found.box, dh = d.y1 - d.y0 + 1, dw = d.x1 - d.x0 + 1;
+  const show = frameAround(PW, PH, aroundOf(type, d, PH), d, Math.max(PH * 0.5, dh * 3.6, dw * 3.2));
+  const scenePng = await cut(sharp(paintedPng), PW, PH, show, "copy");
+  const drawn = await binary(await cut(sharp(found.px, { raw: { width: PW, height: PH, channels: 1 } }), PW, PH, show, "background"));
 
-  // What sticks out of the redrawn piece is covered with the photo's own skin, in the new picture's light.
-  const out = await sharp(paintedPng).removeAlpha().raw().toBuffer();
-  const [inner, outer] = [await soft(near, 4, 0), await soft(near, 14, 0)];
-  const light = [0, 1, 2].map((c) => {
-    let a = 0, b2 = 0;
-    for (let i = 0; i < N; i++) if (outer[i] && !inner[i] && !(drawn.px[i] > 127)) { a += out[i * 3 + c]; b2 += photoPx[i * 3 + c]; }
-    return b2 ? Math.min(1.6, Math.max(0.6, a / b2)) : 1;
-  });
-  const left = Buffer.alloc(N);
-  for (let i = 0; i < N; i++) left[i] = drawn.px[i] > 127 && mask[i] < 128 ? 255 : 0;
-  const cover = await soft(left, 3, 2);
-  const keep = await soft(mask, 0, 1);
-  for (let i = 0; i < N; i++) {
-    const k = keep[i] / 255, v = (cover[i] / 255) * (1 - k);
-    if (!k && !v) continue;
-    for (let c = 0; c < 3; c++) {
-      const p = photoPx[i * 3 + c];
-      out[i * 3 + c] = Math.round(p * k + Math.min(255, p * light[c]) * v + out[i * 3 + c] * (1 - k - v));
-    }
-  }
+  // 4. The real piece goes exactly over it.
+  const out = await layOver(crop, realMask, scenePng, drawn, type);
   return dataUrl(await sharp(out, { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).jpeg({ quality: 93 }).toBuffer(), "image/jpeg");
 }

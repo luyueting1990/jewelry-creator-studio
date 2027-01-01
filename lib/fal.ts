@@ -184,7 +184,7 @@ export const FAL_IMAGE_MODEL = process.env.FAL_IMAGE_MODEL ?? "fal-ai/nano-banan
  * Makes one image on fal from the prompt and reference images (data URLs), waiting for the result.
  * Returns it as a data URL, like the Gemini path, so callers don't care which service made it.
  */
-export async function falImage(prompt: string, imageUrls: string[], aspectRatio: string): Promise<string> {
+export async function falImage(prompt: string, imageUrls: string[], aspectRatio: string, resolution: "1K" | "2K" = "1K"): Promise<string> {
   const key = process.env.FAL_KEY;
   if (!key) throw new Error("FAL_KEY is not set");
   // The "edit" version needs at least one photo; a picture described only in words uses the same model without it.
@@ -192,7 +192,7 @@ export async function falImage(prompt: string, imageUrls: string[], aspectRatio:
   const res = await fetch(`https://fal.run/${model}`, {
     method: "POST",
     headers: { Authorization: `Key ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt, ...(imageUrls.length ? { image_urls: imageUrls } : {}), aspect_ratio: aspectRatio, num_images: 1, output_format: "png", resolution: "1K" }),
+    body: JSON.stringify({ prompt, ...(imageUrls.length ? { image_urls: imageUrls } : {}), aspect_ratio: aspectRatio, num_images: 1, output_format: "png", resolution }),
   });
   const json = (await res.json().catch(() => ({}))) as { images?: { url?: string }[]; detail?: unknown };
   if (!res.ok) throw new Error(`fal image error ${res.status}: ${typeof json.detail === "string" ? json.detail : JSON.stringify(json.detail ?? "")}`.slice(0, 300));

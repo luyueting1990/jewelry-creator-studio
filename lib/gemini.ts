@@ -163,23 +163,23 @@ export type AspectRatio = (typeof ASPECT_RATIOS)[number];
  * Pictures: Google directly (IMAGE_PROVIDER=gemini), fal (IMAGE_PROVIDER=fal), or by default Google with fal as
  * the fallback when Google's balance or cap stops it, so the app keeps working on the fal balance.
  */
-export async function generateImage(parts: Part[], aspectRatio: AspectRatio = "4:5"): Promise<string> {
+export async function generateImage(parts: Part[], aspectRatio: AspectRatio = "4:5", size: "1K" | "2K" = "1K"): Promise<string> {
   const provider = process.env.IMAGE_PROVIDER ?? "auto";
-  if (provider === "fal") return falFromParts(parts, aspectRatio);
+  if (provider === "fal") return falFromParts(parts, aspectRatio, size);
   try {
-    return await geminiImage(parts, aspectRatio);
+    return await geminiImage(parts, aspectRatio, size);
   } catch (err) {
     const paused = err instanceof Error && /paused|busy|quota|billing|credits|cap|GEMINI_API_KEY/i.test(err.message);
     if (provider === "auto" && paused && process.env.FAL_KEY) {
       console.warn("generateImage: Google paused, using fal:", err instanceof Error ? err.message : err);
-      return falFromParts(parts, aspectRatio);
+      return falFromParts(parts, aspectRatio, size);
     }
     throw err;
   }
 }
 
 /** fal takes one prompt plus a list of images: each image's place in the text becomes "(image N)". */
-async function falFromParts(parts: Part[], aspectRatio: AspectRatio): Promise<string> {
+async function falFromParts(parts: Part[], aspectRatio: AspectRatio, size: "1K" | "2K"): Promise<string> {
   const { falImage } = await import("./fal");
   const urls: string[] = [];
   const text = parts
@@ -189,11 +189,11 @@ async function falFromParts(parts: Part[], aspectRatio: AspectRatio): Promise<st
       return `(image ${urls.length})`;
     })
     .join("\n");
-  return falImage(text, urls, aspectRatio);
+  return falImage(text, urls, aspectRatio, size);
 }
 
-async function geminiImage(parts: Part[], aspectRatio: AspectRatio): Promise<string> {
-  const json = await call(IMAGE_MODEL, parts, { responseModalities: ["IMAGE"], imageConfig: { aspectRatio } }, false);
+async function geminiImage(parts: Part[], aspectRatio: AspectRatio, size: "1K" | "2K"): Promise<string> {
+  const json = await call(IMAGE_MODEL, parts, { responseModalities: ["IMAGE"], imageConfig: { aspectRatio, ...(size === "2K" ? { imageSize: size } : {}) } }, false);
   const img = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
   if (!img) throw new Error(`No image returned (${json.candidates?.[0]?.finishReason ?? "unknown reason"})`);
   return `data:${img.mimeType};base64,${img.data}`;

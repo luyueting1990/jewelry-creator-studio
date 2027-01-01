@@ -10,9 +10,9 @@ export const lookQuestion = (type: string, count: number, title: string, options
 "shows": true when the ${type} itself is clearly visible. A photo with only another piece of the set (for example a ring when the seller wants the bracelet), only packaging or only text: false.
 "worn": true when a person wears the ${type} in it.
 "whole": true when the complete ${type} is inside the picture, or all of it that can be seen when it is worn.
-"size": how much of the picture's width or height the ${type} takes up, whichever is more, from 0 to 100.
+"box": the smallest box around the ${type} itself (not the hand or the person), as [top, left, bottom, right], each from 0 to 1000. Look closely: a bracelet on a wrist in a photo of the whole arm is small. null when "shows" is false.
 "sharp": true when its details are in focus.${options.length > 1 ? `\n"options": the shop sells these options: ${options.map((o) => `"${o}"`).join(", ")}. List every option that includes a ${type} looking like the one in the photo (the same color and version), or [] when you can't tell. An option without a ${type} never fits.` : ""}
-Return JSON {"photos": [{"n": 0, "shows": true, "worn": false, "whole": true, "size": 50, "sharp": true${options.length > 1 ? ', "options": []' : ""}}, ...]} with one entry for each of the ${count} photos.`;
+Return JSON {"photos": [{"n": 0, "shows": true, "worn": false, "whole": true, "box": [0, 0, 1000, 1000], "sharp": true${options.length > 1 ? ', "options": []' : ""}}, ...]} with one entry for each of the ${count} photos.`;
 
 const yes = (other: boolean) => z.preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean()).catch(other);
 const Look = z.object({
@@ -20,11 +20,12 @@ const Look = z.object({
   shows: yes(true),
   worn: yes(false),
   whole: yes(true),
-  size: z.coerce.number().catch(0),
+  box: z.array(z.coerce.number().min(0).max(1000)).length(4).nullable().catch(null),
   sharp: yes(true),
   options: z.array(z.string()).catch([]),
 });
-export type PhotoLook = z.infer<typeof Look>;
+/** `size`: how much of the photo's width or height the piece takes up, whichever is more, from 0 to 100. */
+export type PhotoLook = Omit<z.infer<typeof Look>, "box"> & { size: number };
 
 /** What the reader said, one entry a photo; null when it can't be used. An entry without a number is the photo at that place. */
 export function readLooks(answer: unknown, count: number): PhotoLook[] | null {
@@ -32,8 +33,16 @@ export function readLooks(answer: unknown, count: number): PhotoLook[] | null {
   const list = Array.isArray(inside) && inside.length === 1 && Array.isArray((inside[0] as { photos?: unknown } | null)?.photos) ? (inside[0] as { photos: unknown[] }).photos : inside;
   if (!Array.isArray(list)) return null;
   const numbered = list.every((l) => l && typeof l === "object" && Number.isInteger(Number((l as { n?: unknown }).n ?? NaN)));
-  const looks = list.flatMap((l, i) => { const r = Look.safeParse(numbered ? l : { ...(l as object), n: i }); return r.success && r.data.n >= 0 && r.data.n < count ? [r.data] : []; });
+  const looks = list.flatMap((l, i) => { const r = Look.safeParse(numbered ? l : { ...(l as object), n: i }); if (!r.success || r.data.n < 0 || r.data.n >= count) return []; const { box, ...look } = r.data; return [{ ...look, size: box ? Math.max(0, box[2] - box[0], box[3] - box[1]) / 10 : 0 }]; });
   return new Set(looks.map((l) => l.n)).size >= Math.ceil(count / 2) ? looks : null;
+}
+
+/** How good a photo is to work with: in focus, the piece whole and large. */
+const good = (l: PhotoLook) => (l.sharp ? 100 : 0) + (l.whole ? 60 : 0) + Math.max(0, Math.min(100, l.size)) * 1.5 - (l.size > 97 ? 30 : 0);
+
+/** The one photo to make a close-up from: the piece on a person, in focus, whole and as large as possible. -1 when nobody wears it in any. */
+export function bestWorn(looks: PhotoLook[]): number {
+  return looks.filter((l) => l.shows && l.worn).sort((a, b) => good(b) - good(a) || a.n - b.n)[0]?.n ?? -1;
 }
 
 /**
@@ -45,7 +54,6 @@ export function pickPhotos(looks: PhotoLook[], option: string | null = null, own
   const plain = (s: string) => s.trim().toLowerCase();
   const fits = looks.filter((l) => l.shows && (!option || l.n === own || l.options.some((o) => plain(o) === plain(option))));
   const unsure = looks.filter((l) => l.shows && option && l.n !== own && !l.options.length);
-  const good = (l: PhotoLook) => (l.sharp ? 100 : 0) + (l.whole ? 60 : 0) + Math.max(0, Math.min(100, l.size)) - (l.size > 97 ? 30 : 0);
   const best = (list: PhotoLook[]) => [...list].sort((a, b) => good(b) - good(a) || a.n - b.n).map((l) => l.n);
   const alone = best(fits.filter((l) => !l.worn)), worn = best(fits.filter((l) => l.worn));
   const order = [alone[0], worn[0], worn[1], alone[1], ...alone.slice(2), ...worn.slice(2)];

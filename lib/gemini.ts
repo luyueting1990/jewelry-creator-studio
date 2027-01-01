@@ -30,6 +30,8 @@ type GeminiResponse = {
   }[];
   promptFeedback?: { blockReason?: string };
   error?: { message: string };
+  /** Which model answered (added here). */
+  by?: string;
 };
 
 /**
@@ -60,17 +62,34 @@ async function call(model: string, parts: Part[], generationConfig: object, text
   const keys = keysFor(text);
   if (!keys.length) throw new Error("GEMINI_API_KEY is not set");
   const body = { contents: [{ role: "user", parts }], generationConfig, ...extra };
-  let last: unknown;
-  for (const key of keys) {
+  // Every model has its own free amount per minute and per day. When one is used up, a model of the same kind takes over
+  // on the free key; only then the paid key is asked.
+  const spare = text && process.env.GEMINI_FREE_API_KEY ? (SPARE_MODELS.find((g) => g.includes(model)) ?? []).filter((m) => m !== model) : [];
+  const tries = keys.flatMap((key, i) => [{ key, model }, ...(i === 0 ? spare.map((m) => ({ key, model: m })) : [])]);
+  let first: unknown;
+  for (const [i, t] of tries.entries()) {
     try {
-      return await callWith(key, model, body);
+      const json = await callWith(t.key, t.model, body);
+      json.by = t.model;
+      return json;
     } catch (err) {
       if (err instanceof Error && err.message.startsWith("Blocked:")) throw err;
-      last = err;
+      // What went wrong with the model that was asked for says more than what a spare one or an empty balance says.
+      if (i === 0) first = err;
+      if (i === 0 && !isBusy(err)) { const paid = tries.find((q) => q.key !== t.key); if (!paid) throw err; return callWith(paid.key, paid.model, body).catch(() => { throw err; }); }
     }
   }
-  throw last;
+  throw first;
 }
+
+/** Models that can stand in for each other on the free tier: the strong ones and the quick ones, best first. */
+const SPARE_MODELS = [
+  [process.env.GEMINI_VIDEO_MODEL ?? "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview"],
+  [TEXT_MODEL, "gemini-3.1-flash-lite"],
+];
+
+/** Used up, too many at once, or overloaded: another model can help. A wrong question stays wrong. */
+const isBusy = (err: unknown) => /paused|busy|quota|exhausted|overloaded|unavailable|high demand|rate limit|too many|try again|not found|not supported|internal|error 5\d\d/i.test(err instanceof Error ? err.message : "");
 
 /** Asks the text model for JSON and returns the parsed object (validate it with Zod afterwards). */
 /** A stronger model for watching videos closely; falls back to the text model if it isn't available. */
@@ -81,7 +100,7 @@ export async function generateJson(parts: Part[], opts: { model?: string; temper
   let json: GeminiResponse;
   try {
     json = await call(opts.model ?? TEXT_MODEL, parts, config);
-    opts.answered?.(opts.model ?? TEXT_MODEL);
+    opts.answered?.(json.by ?? opts.model ?? TEXT_MODEL);
   } catch (err) {
     // A model that can't take a frame rate still reads the video at its own pace.
     if (parts.some((p) => "video_metadata" in p) && /video_?metadata|fps|frame rate|processing mode/i.test(err instanceof Error ? err.message : "")) {
@@ -93,7 +112,7 @@ export async function generateJson(parts: Part[], opts: { model?: string; temper
     if (opts.alone || !opts.model || opts.model === TEXT_MODEL) throw err;
     console.warn(`generateJson: ${opts.model} failed, using ${TEXT_MODEL}:`, err);
     json = await call(TEXT_MODEL, parts, config);
-    opts.answered?.(TEXT_MODEL);
+    opts.answered?.(json.by ?? TEXT_MODEL);
   }
   const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
   return JSON.parse(text);
@@ -106,14 +125,16 @@ export async function generateJson(parts: Part[], opts: { model?: string; temper
  */
 export async function askBoth<T>(parts: Part[], use: (answer: unknown) => T | null, first = 16_000, last = 26_000): Promise<{ value: T | null; why: string }> {
   const started = Date.now(), notes: string[] = [];
-  const read = (model: string) =>
-    generateJson(parts, { model, temperature: 0, quick: true, alone: true })
+  const read = (asked: string) => {
+    let model = asked;
+    return generateJson(parts, { model: asked, temperature: 0, quick: true, alone: true, answered: (m) => (model = m) })
       .then((a) => {
         const v = use(a);
         notes.push(`${model} ${((Date.now() - started) / 1000).toFixed(1)}s ${v === null ? `unclear: ${(JSON.stringify(a) ?? "").slice(0, 300)}` : "ok"}`);
         return v;
       })
       .catch((e) => { notes.push(`${model} ${((Date.now() - started) / 1000).toFixed(1)}s ${e instanceof Error ? e.message.slice(0, 200) : "failed"}`); return null; });
+  };
   const until = (ms: number) => new Promise<null>((done) => setTimeout(() => done(null), Math.max(0, started + ms - Date.now())).unref?.());
   const strong = read(VIDEO_MODEL), fast = read(TEXT_MODEL);
   const value = (await Promise.race([strong, until(first)])) ?? (await Promise.race([fast, until(last)])) ?? (await Promise.race([strong, until(last)]));
@@ -165,6 +186,8 @@ export function friendlyGeminiError(message: string): string {
     console.error("Gemini billing/quota error:", message);
     // Say which limit it is, so the owner knows what to fix (the cap, the prepaid balance, or just wait).
     if (/spend(ing)? cap/i.test(message)) return "The AI is paused: the app's monthly Gemini spending cap was reached. Raise it in Google AI Studio (Spend tab).";
+    // "You exceeded your current quota, please check your plan and billing details": the free amount, not the balance.
+    if (/exceeded your current quota|free.?tier/i.test(message)) return "The AI's free amount is used up for now (too many requests). Please try again in a minute.";
     if (/prepayment|credits|billing/i.test(message)) return "The AI is paused: the app's Gemini prepaid balance has run out. Add credits in Google AI Studio (Billing).";
     return "The AI is busy right now (too many requests). Please try again in a minute.";
   }

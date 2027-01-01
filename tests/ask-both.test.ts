@@ -33,6 +33,21 @@ describe("asking two readers", () => {
     expect(r.value).toBe("quick");
     expect(r.why).toContain("unclear");
   });
+  it("uses a spare free model when the free amount of one is used up, before the paid key", async () => {
+    vi.stubEnv("GEMINI_FREE_API_KEY", "free");
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (u: string, init: RequestInit) => {
+      const key = (init.headers as Record<string, string>)["x-goog-api-key"], model = u.split("/models/")[1].split(":")[0];
+      asked.push(`${key} ${model}`);
+      if (key === "test") return new Response(JSON.stringify({ error: { message: "Your prepayment credits are depleted." } }), { status: 402 });
+      if (model === VIDEO_MODEL || model === TEXT_MODEL) return new Response(JSON.stringify({ error: { message: "You exceeded your current quota, please check your plan and billing details." } }), { status: 429 });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"who":"spare"}' }] } }] }));
+    });
+    const r = await askBoth([{ text: "?" }], who, 200, 400);
+    expect(r.value).toBe("spare");
+    expect(r.why).toContain("gemini-3.6-flash");
+    expect(asked.some((a) => a.startsWith("test "))).toBe(false); // the paid key wasn't needed
+  });
   it("waits for the strong one's late answer when the quick one failed, and gives up in time", async () => {
     readers([120, { who: "strong" }], [5, new Error("busy")]);
     expect((await askBoth([{ text: "?" }], who, 50, 400)).value).toBe("strong");

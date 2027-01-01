@@ -1,14 +1,15 @@
 import { checkLimitUnlessOwner } from "@/lib/limits";
 import { chargeCredits, currentUserId, currentUserIsOwner, refundCredits } from "@/lib/credits";
 import { BriefSchema, JewelryTypeSchema, MAX_PIECES, listPieces } from "@/lib/brief";
-import { checkJewelryMatch, describePiece, fileToPart, generateImage, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
+import { askBoth, checkJewelryMatch, describePiece, fileToPart, generateImage, generateJson, hasGeminiKey, type Part } from "@/lib/gemini";
 import { VIDEO_SHOOTS } from "@/lib/packs";
 import { checkVideoPass, videoPass } from "@/lib/pass";
 import { lookLine } from "@/lib/looks";
 import { nobodyIn, namesJewelry } from "@/lib/who";
 import { findChange, showsJewelry, untilChange, type Stage } from "@/lib/change";
 import { closeUpFromWornPhoto } from "@/lib/closeup";
-import { WORN, heldOrLying } from "@/lib/worn";
+import { heldOrLying } from "@/lib/worn";
+import { bestWorn, lookQuestion, readLooks } from "@/lib/photo-picks";
 import { MAX_HELP_PHOTOS, cleanName, mentions, plainText, pointAtPhotos } from "@/lib/help-photos";
 import { z } from "zod";
 
@@ -119,13 +120,10 @@ export async function POST(request: Request) {
     // A hand can wear a ring or a bracelet by itself; an earring or a necklace needs a person in the scene.
     const worn = !noModel && !heldOrLying(plainText(written)) && !(alone && (type === "earring" || type === "necklace"));
     if (worn && wornParts.length) {
-      const pick = (await generateJson(
-        [...wornParts, { text: `Which of these ${wornParts.length} photos shows the ${type} worn by a person (${WORN[type]}) the largest and sharpest? Reply JSON {"index": n} with n from 0, or {"index": -1} if none shows it worn.` }],
-        { temperature: 0 },
-      ).catch(() => null)) as { index?: number } | null;
-      // When this question can't be answered (the reader is busy), the first photo is used: a real photo beats a drawn piece.
-      const n = pick ? Number(pick.index) : 0;
-      if (Number.isInteger(n) && n >= 0 && n < wornParts.length) base = wornParts[n];
+      const { value: looks } = await askBoth([...wornParts.flatMap((p, k) => [{ text: `Photo ${k}:` }, p]), { text: lookQuestion(type, wornParts.length, "", []) }], (a) => readLooks(a, wornParts.length));
+      // When this question can't be answered (the readers are busy), the first photo is used: a real photo beats a drawn piece.
+      const n = looks ? bestWorn(looks) : 0;
+      if (n >= 0) base = wornParts[n];
     }
     if (!base) drawnNote = worn ? `The AI drew your ${type} here, because none of your photos shows it being worn. Compare it with your real one, or add a photo of it being worn.` : `The AI drew your ${type} here. Compare it with your real one.`;
   }

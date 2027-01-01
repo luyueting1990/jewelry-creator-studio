@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lookQuestion, pickOptions, pickPhotos, readLooks, type PhotoLook } from "../lib/photo-picks";
+import { bestWorn, lookQuestion, pickOptions, pickPhotos, readLooks, type PhotoLook } from "../lib/photo-picks";
 import { readProductPage } from "../lib/product-link";
 
 const look = (n: number, o: Partial<PhotoLook> = {}): PhotoLook => ({ n, shows: true, worn: false, whole: true, size: 40, sharp: true, options: [], ...o });
@@ -9,6 +9,11 @@ describe("picking the best photos of a shop page", () => {
     // A ring and bracelet set: the ring first, the best bracelet photo is the fifth.
     const looks = [look(0, { shows: false }), look(1, { shows: false, worn: true }), look(2, { size: 30 }), look(3, { worn: true, size: 15 }), look(4, { worn: true, size: 52 }), look(5, { shows: false }), look(6, { size: 70 }), look(7, { worn: true, size: 60, sharp: false })];
     expect(pickPhotos(looks)).toEqual([6, 4, 3, 2]); // alone first, then worn
+  });
+
+  it("makes the close-up from the largest whole piece somebody wears", () => {
+    expect(bestWorn([look(0, { worn: true, size: 12 }), look(1, { size: 90 }), look(2, { worn: true, size: 48 }), look(3, { worn: true, size: 70, whole: false }), look(4, { worn: true, size: 80, sharp: false }), look(5, { worn: true, shows: false, size: 90 })])).toBe(2);
+    expect(bestWorn([look(0), look(1)])).toBe(-1);
   });
 
   it("keeps to the color the seller picked", () => {
@@ -28,8 +33,8 @@ describe("picking the best photos of a shop page", () => {
   it("doesn't trust an answer that makes no sense", () => {
     expect(readLooks({ photos: [{ n: 0 }] }, 6)).toBeNull();
     expect(readLooks("no", 2)).toBeNull();
-    expect(readLooks({ photos: [{ n: 0, shows: true, worn: true, size: 40 }, { n: 1, shows: "?" }, { n: 9 }] }, 2)).toHaveLength(2);
-    expect(readLooks([{ n: "0", shows: "true", worn: "false", size: "55" }, { n: "1", shows: "false" }], 2)?.map((l) => [l.n, l.shows, l.worn, l.size])).toEqual([[0, true, false, 55], [1, false, false, 0]]);
+    expect(readLooks({ photos: [{ n: 0, shows: true, worn: true, box: [0, 0, 400, 100] }, { n: 1, shows: "?" }, { n: 9 }] }, 2)).toHaveLength(2);
+    expect(readLooks([{ n: "0", shows: "true", worn: "false", box: ["100", 200, 650, 400] }, { n: "1", shows: "false", box: null }], 2)?.map((l) => [l.n, l.shows, l.worn, l.size])).toEqual([[0, true, false, 55], [1, false, false, 0]]);
     expect(readLooks({ result: [{ shows: true }, { shows: false }] }, 2)?.map((l) => l.n)).toEqual([0, 1]); // no numbers: in order
     expect(readLooks([{ photos: [{ n: 0 }, { n: 1 }] }], 2)).toHaveLength(2);
     expect(lookQuestion("bracelet", 9, "Rose", [])).not.toContain("options");

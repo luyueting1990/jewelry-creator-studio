@@ -10,6 +10,8 @@ vi.mock("@/lib/gemini", async (real) => ({
   hasGeminiKey: () => true,
   describePiece: async () => "a red rose earring",
   generateJson: async () => sent.pick,
+  // The reader sees the piece on a person in the photo `pick` names, and nowhere when that is -1.
+  askBoth: async (parts: { text?: string }[], read: (a: unknown) => unknown) => { const count = parts.filter((p) => /^Photo \d+:$/.test(p.text ?? "")).length, pick = sent.pick; return { value: pick ? read({ photos: Array.from({ length: count }, (_, n) => ({ n, shows: true, worn: pick.index >= 0, whole: true, sharp: true, box: n === pick.index ? [100, 100, 900, 900] : [400, 400, 500, 500] })) }) : null, why: "" }; },
   generateImage: async (parts: unknown[]) => { sent.parts = parts; return "data:image/png;base64,AAAA"; },
   checkJewelryMatch: async (...a: unknown[]) => { sent.checks.push(a); return { match: true, major: false, problems: "" }; },
 }));

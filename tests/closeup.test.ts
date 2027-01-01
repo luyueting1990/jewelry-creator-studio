@@ -138,6 +138,17 @@ describe("close-ups with the real piece", () => {
     }
   });
 
+  it("moves each end of an open cuff to where the new wrist has it, and follows the light", async () => {
+    // A tall end and a short end. On the new wrist they stand 24 pixels further apart, in the shade.
+    const ends = (apart: number, fill: string, back: string) => svg(864, 1536, `<rect width="864" height="1536" fill="${back}"/><g fill="${fill}"><rect x="260" y="560" width="40" height="400"/><rect x="${500 + apart}" y="700" width="160" height="34"/></g>`);
+    const only = async (apart: number) => sharp(await ends(apart, "#fff", "#000")).extractChannel(0).raw().toBuffer();
+    const out = await layOver(await ends(0, "#c8c8cc", "#e8c0a8"), await only(0), await ends(24, "#6a6a5c", "#603820"), await only(24), "bracelet");
+    const at = (x: number, y: number) => out[(y * 864 + x) * 3 + 2]; // the metal is gray, the skin has little blue
+    expect(at(675, 717)).toBeGreaterThan(90); // the short end reaches as far as on the new wrist
+    expect(at(280, 760)).toBeGreaterThan(90);
+    expect(at(280, 760)).toBeLessThan(190); // darker than in the bright photo
+  });
+
   it("turns a ring with the hand, and leaves an earring hanging", async () => {
     const turned = (deg: number) => async (crop: Buffer) => {
       const { width: w = 0, height: h = 0 } = await sharp(crop).metadata();

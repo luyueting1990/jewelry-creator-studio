@@ -106,4 +106,27 @@ describe("clean edges", () => {
     const ends = Array.from({ length: 120 }, (_, k) => { let y = 60; while (px[(y * W + k + 40) * 3] > 155) y++; return y; });
     expect(Math.max(...ends) - Math.min(...ends)).toBeLessThan(5);
   });
+  it("keeps the dark reflections of a thin silver vine, which are not a shadow on the skin", () => {
+    const px = new Uint8Array(W * H * 3), mask = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, vine = x >= 94 && x < 106 && y >= 30 && y < 170;
+      px.set(vine ? (x < 98 || (y >> 3) % 2 ? [225, 225, 228] : [70, 70, 74]) : [232, 190, 165], i * 3);
+      if (vine) mask[i] = 255;
+    }
+    const { alpha } = matte(px, mask, W, H, true, 0.9);
+    let kept = 0, all = 0;
+    for (let y = 40; y < 160; y++) for (let x = 96; x < 104; x++) { all++; if (alpha[y * W + x] > 200) kept++; }
+    expect(kept / all).toBeGreaterThan(0.97);
+  });
+  it("leaves no pale ring on a dark background next to skin", () => {
+    const px = new Uint8Array(W * H * 3), hole = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      px.set(x < 90 ? [190, 130, 95] : [16, 15, 12], (y * W + x) * 3);
+      if (Math.hypot(x - 95, y - 100) < 28) hole[y * W + x] = 255;
+    }
+    const out = patchFill(px, hole, W, H);
+    let pale = 0;
+    for (let y = 75; y < 125; y++) for (let x = 100; x < 125; x++) pale = Math.max(pale, out[(y * W + x) * 3]);
+    expect(pale).toBeLessThan(26);
+  });
 });

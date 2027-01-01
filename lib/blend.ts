@@ -151,7 +151,9 @@ export function patchFill(px: Uint8Array, mask: Uint8Array, w: number, h: number
   for (let i = 0; i < w * h; i++) {
     if (!firstHole[i]) continue;
     const off = Math.max(...[0, 1, 2].map((c) => Math.abs(even[i * 3 + c] - low[c][i])));
-    const k = Math.max(0, Math.min(1, (34 - off) / 16));
+    // In the dark the eye sees much smaller differences, and skin nearby would draw a pale ring on a black background.
+    const most = Math.max(5, Math.min(34, (low[0][i] * 0.3 + low[1][i] * 0.59 + low[2][i] * 0.11) * 0.35));
+    const k = Math.max(0, Math.min(1, (most - off) / (most * 0.47)));
     for (let c = 0; c < 3; c++) out[i * 3 + c] = Math.max(0, Math.min(255, Math.round(out[i * 3 + c] + k * (even[i * 3 + c] - low[c][i]))));
   }
   return out;
@@ -221,10 +223,13 @@ export function evenBorders(px: Uint8Array, filled: Uint8Array, w: number, h: nu
     near.sort((a, b) => a[0] - b[0]);
     const n = near.length, lo = near[(n * 0.03) | 0][0], hi = near[(n * 0.97) | 0][0], k = Math.max(0, Math.min(1, (hi - lo - 45) / 30));
     if (!k) continue;
+    // A pixel that already is on the right side keeps its own grain.
+    const wrong = k * Math.max(0, Math.min(1, (Math.abs(tone(i) - near[n >> 1][0]) - 8) / 14));
+    if (!wrong) continue;
     for (let c = 0; c < 3; c++) {
       let t = 0;
       for (let m = (n * 0.45) | 0; m < n * 0.55; m++) t += from[near[m][1] * 3 + c];
-      px[i * 3 + c] = Math.round(from[i * 3 + c] * (1 - k) + (t / (Math.ceil(n * 0.55) - ((n * 0.45) | 0))) * k);
+      px[i * 3 + c] = Math.round(from[i * 3 + c] * (1 - wrong) + (t / (Math.ceil(n * 0.55) - ((n * 0.45) | 0))) * wrong);
     }
   }
 }
@@ -299,7 +304,9 @@ export function matte(px: Uint8Array, mask: Uint8Array, w: number, h: number, so
     for (let i = 0; i < w * h; i++) {
       if (wide[i] < 128 || thick[i] > 127) continue;
       const skin = behind[i * 3] * 0.3 + behind[i * 3 + 1] * 0.59 + behind[i * 3 + 2] * 0.11;
-      if (gray[i] < skin - 6 && bright[i] > gray[i] + 9) { diff[i] = 0; deep[i] = 0; } // its shadow, next to the chain itself
+      const vivid = (v: ArrayLike<number>) => (Math.max(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]) - Math.min(v[i * 3], v[i * 3 + 1], v[i * 3 + 2])) / (Math.max(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]) + 1);
+      const metal = vivid(px) < vivid(behind) * 0.6; // a shadow on skin is as red as the skin; dark silver is gray
+      if (gray[i] < skin - 6 && bright[i] > gray[i] + 9 && !metal) { diff[i] = 0; deep[i] = 0; } // its shadow, next to the chain itself
       else if (mask[i] > 127) line[i] = 255;
     }
   }
@@ -341,16 +348,17 @@ export function matte(px: Uint8Array, mask: Uint8Array, w: number, h: number, so
     const joined = grow(grow(alpha, w, h, 3), w, h, -3);
     for (let i = 0; i < alpha.length; i++) if (core[i] > 127 && joined[i] > 127 && alpha[i] < 200) { alpha[i] = 255; for (let c = 0; c < 3; c++) color[i * 3 + c] = px[i * 3 + c]; }
   }
-  if (solid && blown > 1.25) {
-    // A small piece in a big photo: its edge was enlarged into a wide rim, half piece and half old picture (the black of a
-    // dress around a gold cuff). Its broad part gets the outline the photo shows, in the color from just inside it.
-    const r = Math.round(4 * blown), rim = Math.round(1.5 * blown), broad = grow(grow(mask, w, h, -9), w, h, 9), apart = new Uint8Array(w * h);
+  if (solid) {
+    // The broad part of a piece gets the outline the photo shows, in the color from just inside it: a mark always takes a
+    // thin rim of the old picture along (the black of a dress around a gold cuff). In an enlarged photo that rim is wider.
+    const big = blown > 1.25, r = Math.max(3, Math.round(4 * blown)), rim = Math.max(1, Math.round(1.5 * blown)), B = big ? 9 : 5;
+    const broad = grow(grow(mask, w, h, -B), w, h, B), apart = new Uint8Array(w * h);
     for (let i = 0; i < broad.length; i++) if (mask[i] > 127 && broad[i] < 128) apart[i] = 255;
     // What sticks out further than a tooth in the mark is a part of its own: a chain, a band, a stem. That stays as found.
-    const beside = grow(broad, w, h, 14), own = new Uint8Array(w * h);
+    const beside = grow(broad, w, h, big ? 14 : 40), own = new Uint8Array(w * h);
     for (const p of parts(apart, w, h)) if (p.px.some((i) => beside[i] < 128)) for (const i of p.px) own[i] = 255;
     const keep = grow(own, w, h, 2), core = Uint8Array.from(mask, (v, i) => (own[i] ? 0 : v));
-    const soft = toEdge(px, core, w, h, r), sure = grow(core, w, h, -r), may = grow(core, w, h, rim), well = grow(core, w, h, -rim - 3);
+    const soft = toEdge(px, core, w, h, r), sure = grow(core, w, h, -r), may = grow(core, w, h, rim), well = grow(core, w, h, big ? -rim - 3 : -2);
     const home = Int32Array.from(well, (v, i) => (v > 127 ? i : -1));
     let front: number[] = [];
     for (let i = 0; i < home.length; i++) if (home[i] >= 0) front.push(i);

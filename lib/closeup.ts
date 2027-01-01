@@ -317,6 +317,60 @@ function tuckBehindEar(color: Buffer, alpha: Buffer, mask: Buffer, drawn: Buffer
 }
 
 /**
+ * An open cuff or a wrap ring shows two ends, and how far they stand apart depends on the wrist. Each end moves a few
+ * pixels to where the new picture has it, so it still runs to the edge of the new wrist. The ends themselves stay as they are.
+ */
+function seatEnds(color: Buffer, alpha: Buffer, mask: Buffer, drawn: Buffer, size: number) {
+  const big = (m: Buffer) => { const all = parts(m, OUT_W, OUT_H), n = all.reduce((t, p) => t + p.px.length, 0); return all.filter((p) => p.px.length > n * 0.06); };
+  const mine = big(mask), theirs = big(drawn);
+  if (mine.length < 2 || mine.length !== theirs.length) return;
+  const middle = (px: number[]) => { let x = 0, y = 0; for (const i of px) { x += i % OUT_W; y += (i / OUT_W) | 0; } return { x: x / px.length, y: y / px.length }; };
+  const far = Math.round(size * 0.12), free = new Set(theirs), from = { color: Buffer.from(color), alpha: Buffer.from(alpha) };
+  const shifts: { near: Uint8Array; dx: number; dy: number }[] = [];
+  for (const p of mine) {
+    const a = middle(p.px), t = [...free].map((q) => ({ q, c: middle(q.px) })).sort((m, n) => Math.hypot(m.c.x - a.x, m.c.y - a.y) - Math.hypot(n.c.x - a.x, n.c.y - a.y))[0];
+    if (Math.hypot(t.c.x - a.x, t.c.y - a.y) > size * 0.2) return; // not the same two ends
+    free.delete(t.q);
+    const there = new Uint8Array(N), near = new Uint8Array(N);
+    for (const i of t.q.px) there[i] = 1;
+    for (const i of p.px) near[i] = 255;
+    const some = p.px.filter((_, k) => k % Math.max(1, Math.floor(p.px.length / 1500)) === 0);
+    const hits = (dx: number, dy: number) => { let n = 0; for (const i of some) { const x = (i % OUT_W) + dx, y = ((i / OUT_W) | 0) + dy; if (x >= 0 && y >= 0 && x < OUT_W && y < OUT_H && there[y * OUT_W + x]) n++; } return n / some.length - Math.hypot(dx, dy) / size / 8; };
+    let best = { dx: 0, dy: 0, v: hits(0, 0) };
+    for (const step of [4, 1]) {
+      const at = { ...best }, reach = step === 4 ? far : 4;
+      for (let y = -reach; y <= reach; y += step) for (let x = -reach; x <= reach; x += step) { const dx = at.dx + x, dy = at.dy + y, v = hits(dx, dy); if (v > best.v) best = { dx, dy, v }; }
+    }
+    shifts.push({ near: grow(near, OUT_W, OUT_H, 3), dx: best.dx, dy: best.dy });
+  }
+  for (const { near } of shifts) for (let i = 0; i < N; i++) if (near[i] > 127) alpha[i] = 0;
+  for (const { near, dx, dy } of shifts) for (let i = 0; i < N; i++) {
+    const x = (i % OUT_W) + dx, y = ((i / OUT_W) | 0) + dy, to = y * OUT_W + x;
+    if (near[i] < 128 || !from.alpha[i] || x < 0 || y < 0 || x >= OUT_W || y >= OUT_H || alpha[to] > from.alpha[i]) continue;
+    alpha[to] = from.alpha[i];
+    for (let c = 0; c < 3; c++) color[to * 3 + c] = from.color[i * 3 + c];
+  }
+}
+
+/**
+ * The light of the new place: a piece from a bright studio photo looks pasted on in warm shade. Only how bright it is
+ * follows the version the AI drew there, and only part of the way: its colors, black and white points stay its own.
+ */
+function inThisLight(color: Buffer, alpha: Buffer, scene: Buffer, drawn: Buffer) {
+  const bright = (px: Buffer, m: Buffer) => { let t = 0, n = 0; for (let i = 0; i < N; i++) if (m[i] > 200) { t += px[i * 3] * 0.3 + px[i * 3 + 1] * 0.59 + px[i * 3 + 2] * 0.11; n++; } return n ? t / n / 255 : 0; };
+  const own = bright(color, alpha), there = bright(scene, drawn);
+  if (!own || !there || own > 0.97 || there > 0.97) return;
+  const bend = Math.max(0.85, Math.min(1.7, 1 + (Math.log(there) / Math.log(own) - 1) * 0.7));
+  // A chain is so thin that it is mostly glints: darker, it would get lost on the skin.
+  const solid = grow(grow(Uint8Array.from(alpha), OUT_W, OUT_H, -2), OUT_W, OUT_H, 4);
+  const curve = Array.from({ length: 256 }, (_, v) => (v / 255) ** bend * 255);
+  for (let i = 0; i < N; i++) if (alpha[i] && solid[i] > 127) {
+    const k = i * 3, l = color[k] * 0.3 + color[k + 1] * 0.59 + color[k + 2] * 0.11, g = l < 1 ? 1 : curve[Math.round(l)] / l;
+    for (let c = 0; c < 3; c++) color[k + c] = Math.max(0, Math.min(255, Math.round(color[k + c] * g)));
+  }
+}
+
+/**
  * Lays the real piece from the photo over the one the AI drew, and covers what sticks out of it.
  * Everything is OUT_W × OUT_H (`blown`: how many times the photo was enlarged for that); returns raw RGB pixels. Throws when the two are not the same piece in the same pose.
  */
@@ -350,21 +404,32 @@ export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buff
   const { alpha, color } = matte(photoRaw, threads(photoRaw, realMask, OUT_W, OUT_H), OUT_W, OUT_H, type !== "earring", blown);
   const real = await moveBy(Buffer.from(color), 3, fit);
   const keep = await moveBy(Buffer.from(alpha), 1, fit);
+  const round = type === "ring" || type === "bracelet";
   if (type === "earring") tuckBehindEar(real, keep, mask, drawn, size);
+  if (round) seatEnds(real, keep, mask, drawn, size);
+  inThisLight(real, keep, scene, drawn);
 
   // The AI's version goes away: hair continues as hair and skin as skin.
-  const round = type === "ring" || type === "bracelet";
-  const gone = grow(threads(scene, drawn, OUT_W, OUT_H), OUT_W, OUT_H, round ? 6 : 4);
+  const gone = grow(threads(scene, drawn, OUT_W, OUT_H), OUT_W, OUT_H, round ? 9 : 4);
   if (round) {
     // Where the band disappears behind the finger or the wrist, the mark often ends a little too early.
     const k = Math.max(4, Math.round(size * 0.05)), body = grow(grow(drawn, OUT_W, OUT_H, -k), OUT_W, OUT_H, k + 2);
-    const ends = grow(Uint8Array.from(drawn, (v, i) => (v > 127 && body[i] < 128 ? 255 : 0)), OUT_W, OUT_H, k);
-    for (let i = 0; i < N; i++) if (ends[i]) gone[i] = 255;
+    const count = (m: Uint8Array) => m.reduce((t, v) => t + (v > 127 ? 1 : 0), 0);
+    const ends = new Uint8Array(N);
+    if (count(body) > count(drawn) * 0.6) { for (let i = 0; i < N; i++) if (drawn[i] > 127 && body[i] < 128) ends[i] = 255; }
+    // A thin vine has no broad middle: its ends are the two points furthest apart.
+    else for (const p of parts(drawn, OUT_W, OUT_H)) {
+      const far = (x: number, y: number) => p.px.reduce((m, i) => { const d = Math.hypot((i % OUT_W) - x, ((i / OUT_W) | 0) - y); return d > m.d ? { d, i } : m; }, { d: -1, i: p.px[0] }).i;
+      const a = far(p.px[0] % OUT_W, (p.px[0] / OUT_W) | 0), z = far(a % OUT_W, (a / OUT_W) | 0);
+      ends[a] = ends[z] = 255;
+    }
+    const open = grow(ends, OUT_W, OUT_H, k);
+    for (let i = 0; i < N; i++) if (open[i]) gone[i] = 255;
   }
   const out = Buffer.from(patchFill(scene, gone, OUT_W, OUT_H));
   if (round) {
     const open = grow(gone, OUT_W, OUT_H, 2).map((v, i) => (keep[i] > 250 ? 0 : v));
-    for (const r of [15, 9]) evenBorders(out, open, OUT_W, OUT_H, r);
+    for (const r of [15, 15, 9]) evenBorders(out, open, OUT_W, OUT_H, r);
   }
 
   // A soft shadow where the piece touches, then the piece itself.

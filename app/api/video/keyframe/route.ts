@@ -211,9 +211,10 @@ export async function POST(request: Request) {
     if (base && "inline_data" in base) {
       const sceneText = [
         noModel ? "" : model.length ? "" : modelDescription ? `The model: ${modelDescription}.` : "",
+        // The user's own words come first: a place or light from the Reel's look must never replace the one they wrote.
+        `The place, light and clothes, in the user's own words (these win over everything below): ${plainText(written)}`,
         scene ? `Setting: ${scene}.` : "",
-        `Look: ${look}. Mood: ${b.mood}.`,
-        `Shot: ${plainText(written)}`,
+        `Look, only where the words above say nothing about it: ${look}. Mood: ${b.mood}.`,
         // This path keeps the real piece and redraws the rest from words, so a help photo is put into words here.
         ...(await describeHelp(helps.map((h) => h.name), helpParts)),
         fix ? `Change requested: ${fix}.` : "",

@@ -43,11 +43,11 @@ async function download(url: string): Promise<Buffer> {
 const dataUrl = (buf: Buffer, type: string) => `data:${type};base64,${buf.toString("base64")}`;
 
 /** What stays where it is in the photo for each kind of jewelry. */
-const WEARS: Record<JewelryType, { view: string; part: string }> = {
-  earring: { view: "an ear wearing the earring", part: "ear" },
-  ring: { view: "a hand wearing the ring", part: "hand and fingers" },
-  bracelet: { view: "a wrist wearing the bracelet", part: "wrist and hand" },
-  necklace: { view: "a neck wearing the necklace", part: "neck and collarbones" },
+const WEARS: Record<JewelryType, { view: string; part: string; fixed: string }> = {
+  earring: { view: "an ear wearing the earring", part: "ear", fixed: "the outline of the ear, jaw and neck, and how far down the earring hangs" },
+  ring: { view: "a hand wearing the ring", part: "hand and fingers", fixed: "the outline of every finger, which way the fingers point, and the finger the ring is on" },
+  bracelet: { view: "a wrist wearing the bracelet", part: "wrist and hand", fixed: "the outline and direction of the arm, wrist and hand, and how far up the arm the bracelet sits" },
+  necklace: { view: "a neck wearing the necklace", part: "neck and chest", fixed: "the outline of the neck and shoulders, facing the camera just as much as now, the full length of the chain, and how far down the body the pendant hangs" },
 };
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -346,7 +346,7 @@ export async function layOver(photoPng: Buffer, realMask: Buffer, scenePng: Buff
   if (over > all * 0.15 || under > mine * 0.3) throw new Error(`The real ${type} doesn't line up with the new picture (${Math.round(Math.max(over / all, under / mine) * 100)}% sticks out)`);
 
   // The real piece without the skin that came along at its edge, moved to its place.
-  const { alpha, color } = matte(photoRaw, threads(photoRaw, realMask, OUT_W, OUT_H), OUT_W, OUT_H);
+  const { alpha, color } = matte(photoRaw, threads(photoRaw, realMask, OUT_W, OUT_H), OUT_W, OUT_H, type !== "earring");
   const real = await moveBy(Buffer.from(color), 3, fit);
   const keep = await moveBy(Buffer.from(alpha), 1, fit);
   if (type === "earring") tuckBehindEar(real, keep, mask, drawn, size);
@@ -391,14 +391,14 @@ export async function closeUpFromWornPhoto(photo: { mime_type: string; data: str
   const stretched = region.top < 0 || region.left < 0;
 
   // 2. A new model and place around it.
-  const { view, part } = WEARS[type];
+  const { view, part, fixed } = WEARS[type];
   const painted = await generateImage(
     [
       { text: "THE PHOTO TO EDIT:" },
       dataUrlToPart(dataUrl(crop, "image/png")),
-      { text: `Edit this real product photo of ${view}.
-KEEP exactly where they are, at the same size: the ${type}, the ${part} wearing it, the pose, which way the person faces (never mirror the photo), the camera angle, the crop and the distance. Don't zoom out, move, turn or reframe anything, even if the description below sounds wider. Keep the soft light on the ${type} and the skin next to it as it is now.
-CHANGE everything around it: the person becomes the model described below (hair, skin tone, clothes and any part of the face that shows), and the background becomes the place described below, softly out of focus. None of the old hair, clothes or background stays.${stretched ? " The stretched bands at the edges are empty space: continue the picture there." : ""}
+      { text: `Edit this real product photo of ${view}. It works like a retouch: lay the new picture over the old one and ${fixed} still match.
+KEEP exactly where they are, at the same size: the ${type}, the ${part} wearing it, the pose, which way the person faces (never mirror the photo), the camera angle, the crop and the distance. Don't zoom, move, turn or reframe anything, even if the description below sounds different. What is outside the photo stays outside: when it shows no face, the new picture shows no face. Keep the soft light on the ${type} and the skin next to it as it is now.
+CHANGE the looks only: the person gets the hair, skin tone and clothes of the model described below, and the background becomes the place described below, softly out of focus. New hair must not cover the ${type}. None of the old hair, clothes or background stays.${stretched ? " The stretched bands at the edges are empty space: continue the picture there." : ""}
 ${scene.slice(0, 1600)}
 One ${type} only, no other jewelry. A real, photorealistic photo with natural skin texture. No text, no logos.` },
     ],

@@ -207,16 +207,28 @@ function unlikeAround(px: Uint8Array, wide: Uint8Array, not: Uint8Array, w: numb
 /**
  * The piece without the skin behind it: its own color, and how much of each pixel it covers. A cut-out always takes a
  * little skin along, and edges and clear threads are a mix of both; here the skin is taken out of that mix.
+ * `solid`: a ring, bracelet or necklace. Its mark fits closely, polished metal mirrors the skin, and its thin parts are
+ * chain, so nothing in it is a gap, also where gold looks just like the skin. Only the shadow beside a chain is left out.
  */
-export function matte(px: Uint8Array, mask: Uint8Array, w: number, h: number): { alpha: Uint8Array; color: Uint8Array } {
+export function matte(px: Uint8Array, mask: Uint8Array, w: number, h: number, solid = false): { alpha: Uint8Array; color: Uint8Array } {
   const wide = grow(mask, w, h, 1);
   const behind = smoothFill(px, grow(mask, w, h, 3), w, h);
-  const deep = grow(mask, w, h, -8);
+  const deep = grow(mask, w, h, solid ? -3 : -8);
   const diff = unlikeAround(px, wide, grow(mask, w, h, 3), w, h);
   const { gray, ridge } = ridges(px, w, h);
   for (let i = 0; i < w * h; i++) if (wide[i] > 127 && ridge[i] > 6 && diff[i] > 3) { // exactly the color of the backdrop: a gap, not a thread
     const skin = behind[i * 3] * 0.3 + behind[i * 3 + 1] * 0.59 + behind[i * 3 + 2] * 0.11;
     if (gray[i] > skin + 5) diff[i] = Math.max(diff[i], 24); // skin between two dark hairs is a thin line too, but never brighter than skin
+  }
+  const line = new Uint8Array(w * h);
+  if (solid) {
+    const thick = grow(grow(mask, w, h, -7), w, h, 9), bright = most(gray.map((v, i) => (mask[i] > 127 ? v : 0)), w, h, 3);
+    for (let i = 0; i < w * h; i++) {
+      if (wide[i] < 128 || thick[i] > 127) continue;
+      const skin = behind[i * 3] * 0.3 + behind[i * 3 + 1] * 0.59 + behind[i * 3 + 2] * 0.11;
+      if (gray[i] < skin - 6 && bright[i] > gray[i] + 9) { diff[i] = 0; deep[i] = 0; } // its shadow, next to the chain itself
+      else if (mask[i] > 127) line[i] = 255;
+    }
   }
   const peak = most(diff, w, h, 3);
   const color = Uint8Array.from(px), alpha = new Uint8Array(w * h);
@@ -245,6 +257,17 @@ export function matte(px: Uint8Array, mask: Uint8Array, w: number, h: number): {
   // Skin-colored spots inside a metal wire belong to the wire.
   const closed = grow(grow(alpha, w, h, 2), w, h, -2);
   for (let i = 0; i < alpha.length; i++) if (closed[i] > 127 && mask[i] > 127 && alpha[i] < 255 && diff[i] > 9) { alpha[i] = 255; for (let c = 0; c < 3; c++) color[i * 3 + c] = px[i * 3 + c]; }
+  if (solid) {
+    // Where the chain was seen clearly it stays as found; elsewhere the middle of the mark is the chain.
+    const core = grow(line, w, h, -1), seen = grow(Uint8Array.from(alpha, (v, i) => (v > 140 && line[i] ? 255 : 0)), w, h, 2);
+    for (let i = 0; i < alpha.length; i++) if (line[i] && !seen[i]) {
+      const a = core[i] > 127 ? 255 : 110;
+      if (a > alpha[i]) { alpha[i] = a; for (let c = 0; c < 3; c++) color[i * 3 + c] = px[i * 3 + c]; }
+    }
+    // And no seam where the two meet.
+    const joined = grow(grow(alpha, w, h, 3), w, h, -3);
+    for (let i = 0; i < alpha.length; i++) if (core[i] > 127 && joined[i] > 127 && alpha[i] < 200) { alpha[i] = 255; for (let c = 0; c < 3; c++) color[i * 3 + c] = px[i * 3 + c]; }
+  }
   // Single pixels that only look different by chance: at an edge they make it look rough.
   const before = Uint8Array.from(alpha);
   for (let i = w + 1; i < alpha.length - w - 1; i++) {

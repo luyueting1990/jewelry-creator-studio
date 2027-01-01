@@ -27,6 +27,20 @@ describe("taking a real piece out of its photo", () => {
     expect(alpha[at(74, 80)]).toBeLessThan(40); // hair
   });
 
+  it("keeps a gold chain whole where it looks just like the skin", () => {
+    const { px, put } = picture(), mask = new Uint8Array(W * H);
+    for (let y = 10; y < 150; y++) for (let x = 78; x < 82; x++) put(x, y, y > 60 && y < 100 ? [193, 143, 111] : [230, 190, 90]);
+    for (let y = 10; y < 150; y++) for (let x = 77; x < 83; x++) mask[at(x, y)] = 255;
+    const open = matte(px, mask, W, H).alpha, whole = matte(px, mask, W, H, true).alpha;
+    expect(open[at(80, 80)]).toBeLessThan(60);
+    for (let y = 14; y < 146; y++) expect(Math.max(whole[at(79, y)], whole[at(80, y)]), `${y}`).toBeGreaterThan(200);
+    expect(whole[at(72, 80)]).toBe(0);
+    // The chain's own shadow, marked along with it, stays behind.
+    for (let y = 10; y < 150; y++) for (let x = 82; x < 85; x++) { put(x, y, [120, 80, 62]); mask[at(x, y)] = 255; }
+    const shade = matte(px, mask, W, H, true).alpha;
+    for (const y of [40, 80, 120]) { expect(shade[at(83, y)], `${y}`).toBeLessThan(90); expect(shade[at(80, y)], `${y}`).toBeGreaterThan(200); }
+  });
+
   it("finds a clear string that the cut-out missed, but not a loose hair", () => {
     const { px, put } = picture(), mask = new Uint8Array(W * H);
     for (let y = 40; y < 121; y++) { put(80, y, STRING); put(81, y, STRING); }
